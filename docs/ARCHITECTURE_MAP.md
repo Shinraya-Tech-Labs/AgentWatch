@@ -37,7 +37,7 @@ Reachable only from tests: library code that no CLI command, API route, worker o
 | internal / re-export | support code of a runtime module | 2 | 69 |
 | legacy (superseded) | kept for compatibility; the enforcing replacement is named | 7 | 806 |
 | deprecated shim | old import path, warns | 2 | 29 |
-| experimental | tested, **not part of the supported surface**, no runtime entry point; candidates to wire or retire per [v3/MIGRATION_MAP.md](v3/MIGRATION_MAP.md) | 65 | 8,139 |
+| experimental | tested, **not part of the supported surface**, no runtime entry point; candidates to wire or retire per [v3/MIGRATION_MAP.md](v3/MIGRATION_MAP.md) | 69 | 8,605 |
 
 **Removed in TO-034:**
 
@@ -55,6 +55,8 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 |---|---|---|---|---|
 | `panopti.court` | 5 | 1 | deprecated shim | old import path of `panopti.witness`, kept so existing imports keep working |
 | `panoptis.adapters.base` | 62 | 1 | internal | base class of the observation adapters |
+| `panoptis.consensus` | 15 | 1 | experimental | exports the consensus prototype; no runtime entry point |
+| `panoptis.consensus.engine` | 192 | 1 | experimental | weighted term-frequency agreement prototype; no runtime entry point |
 | `panoptis.core.loop_detector` | 93 | 1 | legacy (superseded) | earlier loop detector; enforcement uses `protect.loops` (docs/LOOP_DETECTION.md) |
 | `panoptis.core.recursion_depth_detector` | 78 | 1 | legacy (superseded) | superseded by `protect.loops` and the circuit breaker |
 | `panoptis.core.risk` | 101 | 1 | experimental | risk-score helpers; enforcement uses `protect.threats` |
@@ -68,6 +70,7 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 | `panoptis.cost.router` | 16 | 1 | deprecated shim | alias of `infrastructure.router`; warns on import |
 | `panoptis.evidence.shredding` | 169 | 1 | library API (documented) | per-subject encrypted witnesses: docs/v3/WITNESS_ATTESTATION.md |
 | `panoptis.governance.causal` | 108 | 2 | experimental | governance reports; not exposed by API/CLI |
+| `panoptis.governance.slasher` | 182 | 1 | experimental | in-memory quota and voting-weight penalties for consensus results; no runtime entry point |
 | `panoptis.governance.iso42001` | 131 | 1 | experimental | governance reports; not exposed by API/CLI |
 | `panoptis.governance.reports` | 134 | 1 | experimental | governance reports; not exposed by API/CLI |
 | `panoptis.governance.residency` | 92 | 1 | experimental | governance reports; not exposed by API/CLI |
@@ -126,6 +129,7 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 | `panoptis.sensors.langchain` | 418 | 3 | experimental | sensors without a CLI/API entry point |
 | `panoptis.sensors.mcp_error` | 74 | 1 | experimental | sensors without a CLI/API entry point |
 | `panoptis.telemetry.collector` | 271 | 1 | experimental | telemetry collector library |
+| `panoptis.telemetry.consensus_telemetry` | 77 | 1 | experimental | in-memory consensus event history; no API or websocket transport wired |
 | `panoptis.tracing.audit` | 136 | 1 | experimental | trace analytics; the API uses `telemetry` and v3 |
 | `panoptis.tracing.live` | 149 | 1 | experimental | trace analytics; the API uses `telemetry` and v3 |
 | `panoptis.tracing.sampling` | 128 | 1 | experimental | trace analytics; the API uses `telemetry` and v3 |
