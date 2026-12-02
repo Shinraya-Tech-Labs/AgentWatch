@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from panoptis.consensus.engine import ConsensusResult
@@ -12,43 +13,46 @@ from panoptis.governance.slasher import SlashingEvent
 
 class ConsensusTelemetryEvent(BaseModel):
     """Structured telemetry event emitted per multi-agent consensus round."""
+
     event_id: str
     timestamp: float
     consensus_reached: bool
-    winner_output: Optional[str] = None
-    winning_agent_id: Optional[str] = None
+    winner_output: str | None = None
+    winning_agent_id: str | None = None
     agreement_score: float
     quorum_percentage: float
     total_participating_agents: int
     byzantine_count: int
-    byzantine_agents: List[str]
-    divergence_scores: Dict[str, float]
-    slashing_actions: List[Dict[str, Any]] = Field(default_factory=list)
+    byzantine_agents: list[str]
+    divergence_scores: dict[str, float]
+    slashing_actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ConsensusTelemetryEmitter:
     """Telemetry collector and broadcaster for multi-agent consensus rounds."""
 
     def __init__(self) -> None:
-        self.events: List[ConsensusTelemetryEvent] = []
+        self.events: list[ConsensusTelemetryEvent] = []
 
     def emit_round(
         self,
         round_id: str,
         result: ConsensusResult,
-        slashing_events: Optional[List[SlashingEvent]] = None,
+        slashing_events: list[SlashingEvent] | None = None,
     ) -> ConsensusTelemetryEvent:
         """Record and return a consensus round telemetry event."""
-        actions: List[Dict[str, Any]] = []
+        actions: list[dict[str, Any]] = []
         if slashing_events:
             for s in slashing_events:
-                actions.append({
-                    "agent_id": s.agent_id,
-                    "slashed_tokens": s.slashed_tokens,
-                    "remaining_quota": s.remaining_quota,
-                    "new_weight": s.new_weight,
-                    "status": s.status,
-                })
+                actions.append(
+                    {
+                        "agent_id": s.agent_id,
+                        "slashed_tokens": s.slashed_tokens,
+                        "remaining_quota": s.remaining_quota,
+                        "new_weight": s.new_weight,
+                        "status": s.status,
+                    }
+                )
 
         event = ConsensusTelemetryEvent(
             event_id=round_id,
@@ -68,6 +72,6 @@ class ConsensusTelemetryEmitter:
         self.events.append(event)
         return event
 
-    def get_recent_events(self, limit: int = 50) -> List[ConsensusTelemetryEvent]:
+    def get_recent_events(self, limit: int = 50) -> list[ConsensusTelemetryEvent]:
         """Fetch the most recent consensus telemetry events."""
         return self.events[-limit:]

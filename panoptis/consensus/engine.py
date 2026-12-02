@@ -10,17 +10,17 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
-def _tokenize(text: str) -> List[str]:
+def _tokenize(text: str) -> list[str]:
     """Tokenize text into lowercase alpha-numeric tokens and bi-grams for semantic matching."""
     words = re.findall(r"\b[a-zA-Z0-9_-]+\b", text.lower())
     if not words:
         return []
-    bigrams = [f"{words[i]}_{words[i+1]}" for i in range(len(words) - 1)]
+    bigrams = [f"{words[i]}_{words[i + 1]}" for i in range(len(words) - 1)]
     return words + bigrams
 
 
@@ -40,8 +40,8 @@ def compute_cosine_similarity(text1: str, text2: str) -> float:
 
     all_tokens = set(counts1.keys()).union(set(counts2.keys()))
     dot_product = sum(counts1.get(t, 0) * counts2.get(t, 0) for t in all_tokens)
-    magnitude1 = math.sqrt(sum(v ** 2 for v in counts1.values()))
-    magnitude2 = math.sqrt(sum(v ** 2 for v in counts2.values()))
+    magnitude1 = math.sqrt(sum(v**2 for v in counts1.values()))
+    magnitude2 = math.sqrt(sum(v**2 for v in counts2.values()))
 
     if magnitude1 == 0 or magnitude2 == 0:
         return 0.0
@@ -51,25 +51,27 @@ def compute_cosine_similarity(text1: str, text2: str) -> float:
 
 class AgentResponse(BaseModel):
     """Output submitted by an individual agent during a consensus round."""
+
     agent_id: str
     output: str
     weight: float = Field(default=1.0, ge=0.0)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class ConsensusResult(BaseModel):
     """The evaluated outcome of a multi-agent consensus round."""
+
     consensus_reached: bool
-    winner_output: Optional[str] = None
-    winning_agent_id: Optional[str] = None
+    winner_output: str | None = None
+    winning_agent_id: str | None = None
     agreement_score: float = Field(ge=0.0, le=1.0)
     quorum_percentage: float
     total_weight: float
     consensus_weight: float
-    byzantine_agents: List[str] = Field(default_factory=list)
-    divergence_scores: Dict[str, float] = Field(default_factory=dict)
-    similarity_matrix: Dict[str, Dict[str, float]] = Field(default_factory=dict)
-    participating_agents: List[str] = Field(default_factory=list)
+    byzantine_agents: list[str] = Field(default_factory=list)
+    divergence_scores: dict[str, float] = Field(default_factory=dict)
+    similarity_matrix: dict[str, dict[str, float]] = Field(default_factory=dict)
+    participating_agents: list[str] = Field(default_factory=list)
 
 
 class ConsensusEngine:
@@ -93,17 +95,19 @@ class ConsensusEngine:
         if not 0.0 <= cosine_cutoff <= 1.0:
             raise ValueError(f"cosine_cutoff must be between 0 and 1, got {cosine_cutoff}")
         if not 0.0 <= max_divergence_tolerance <= 1.0:
-            raise ValueError(f"max_divergence_tolerance must be between 0 and 1, got {max_divergence_tolerance}")
+            raise ValueError(
+                f"max_divergence_tolerance must be between 0 and 1, got {max_divergence_tolerance}"
+            )
 
         self.quorum_pct = quorum_pct
         self.cosine_cutoff = cosine_cutoff
         self.max_divergence_tolerance = max_divergence_tolerance
 
     def build_similarity_matrix(
-        self, responses: List[AgentResponse]
-    ) -> Dict[str, Dict[str, float]]:
+        self, responses: list[AgentResponse]
+    ) -> dict[str, dict[str, float]]:
         """Construct an NxN pairwise similarity matrix across all agent responses."""
-        matrix: Dict[str, Dict[str, float]] = {}
+        matrix: dict[str, dict[str, float]] = {}
         for r1 in responses:
             matrix[r1.agent_id] = {}
             for r2 in responses:
@@ -116,7 +120,7 @@ class ConsensusEngine:
                     matrix[r1.agent_id][r2.agent_id] = round(sim, 4)
         return matrix
 
-    def evaluate_consensus(self, responses: List[AgentResponse]) -> ConsensusResult:
+    def evaluate_consensus(self, responses: list[AgentResponse]) -> ConsensusResult:
         """Evaluate consensus across submitted agent responses using Byzantine fault-tolerant clustering."""
         if not responses:
             return ConsensusResult(
@@ -135,12 +139,12 @@ class ConsensusEngine:
         similarity_matrix = self.build_similarity_matrix(responses)
 
         # For each candidate agent response, compute the weighted agreement cluster
-        candidate_scores: List[Tuple[AgentResponse, float, float, List[str]]] = []
+        candidate_scores: list[tuple[AgentResponse, float, float, list[str]]] = []
 
         for candidate in responses:
             agreeing_weight = 0.0
-            agreeing_agents: List[str] = []
-            similarities_to_candidate: List[float] = []
+            agreeing_agents: list[str] = []
+            similarities_to_candidate: list[float] = []
 
             for peer in responses:
                 sim = similarity_matrix[candidate.agent_id][peer.agent_id]
@@ -160,8 +164,8 @@ class ConsensusEngine:
         consensus_reached = quorum_ratio >= self.quorum_pct
 
         # Calculate divergence scores against the selected winning candidate
-        divergence_scores: Dict[str, float] = {}
-        byzantine_agents: List[str] = []
+        divergence_scores: dict[str, float] = {}
+        byzantine_agents: list[str] = []
 
         for r in responses:
             sim = similarity_matrix[winner.agent_id][r.agent_id]
