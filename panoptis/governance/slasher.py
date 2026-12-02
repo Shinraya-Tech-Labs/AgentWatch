@@ -7,7 +7,7 @@ demotion for rogue, hallucinating, or repeatedly divergent AI agents in multi-ag
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 from panoptis.consensus.engine import ConsensusResult
@@ -15,6 +15,7 @@ from panoptis.consensus.engine import ConsensusResult
 
 class SlashingEvent(BaseModel):
     """Immutable audit record of an automated token slashing event."""
+
     agent_id: str
     timestamp: float
     reason: str
@@ -28,6 +29,7 @@ class SlashingEvent(BaseModel):
 
 class AgentBudgetProfile(BaseModel):
     """Dynamic token budget and priority weight profile for an active agent."""
+
     agent_id: str
     initial_quota: int = 100000
     current_quota: int = 100000
@@ -37,8 +39,8 @@ class AgentBudgetProfile(BaseModel):
     total_violations: int = 0
     total_slashed_tokens: int = 0
     status: str = "active"  # "active", "probation", "suspended"
-    last_slashed_at: Optional[float] = None
-    slashing_history: List[SlashingEvent] = Field(default_factory=list)
+    last_slashed_at: float | None = None
+    slashing_history: list[SlashingEvent] = Field(default_factory=list)
 
 
 class TokenBudgetSlasher:
@@ -70,8 +72,8 @@ class TokenBudgetSlasher:
         self.max_strikes_before_suspension = max_strikes_before_suspension
         self.probation_recovery_rounds = probation_recovery_rounds
 
-        self.profiles: Dict[str, AgentBudgetProfile] = {}
-        self.audit_events: List[SlashingEvent] = []
+        self.profiles: dict[str, AgentBudgetProfile] = {}
+        self.audit_events: list[SlashingEvent] = []
 
     def get_or_create_profile(self, agent_id: str) -> AgentBudgetProfile:
         """Retrieve or register an agent budget profile."""
@@ -99,7 +101,6 @@ class TokenBudgetSlasher:
         profile.total_violations += 1
 
         prev_weight = profile.current_weight
-        prev_quota = profile.current_quota
 
         if profile.consecutive_violations >= self.max_strikes_before_suspension:
             # Immediate complete suspension
@@ -110,7 +111,9 @@ class TokenBudgetSlasher:
         else:
             slashed = int(profile.current_quota * self.slash_fraction)
             profile.current_quota = max(0, profile.current_quota - slashed)
-            profile.current_weight = max(0.05, round(profile.current_weight * (1.0 - self.weight_decay_fraction), 4))
+            profile.current_weight = max(
+                0.05, round(profile.current_weight * (1.0 - self.weight_decay_fraction), 4)
+            )
             profile.status = "probation"
 
         profile.total_slashed_tokens += slashed
@@ -132,16 +135,16 @@ class TokenBudgetSlasher:
         self.audit_events.append(event)
         return event
 
-    def process_consensus_outcome(
-        self, outcome: ConsensusResult
-    ) -> List[SlashingEvent]:
+    def process_consensus_outcome(self, outcome: ConsensusResult) -> list[SlashingEvent]:
         """Process a completed consensus round, slashing byzantine agents and acknowledging honest peers."""
-        slashed_events: List[SlashingEvent] = []
+        slashed_events: list[SlashingEvent] = []
 
         # 1. Slash all detected Byzantine divergent agents
         for agent_id in outcome.byzantine_agents:
             div_score = outcome.divergence_scores.get(agent_id, 1.0)
-            reason = f"Divergence score {div_score} exceeded maximum tolerance during consensus round"
+            reason = (
+                f"Divergence score {div_score} exceeded maximum tolerance during consensus round"
+            )
             event = self.slash_agent(agent_id, div_score, reason)
             slashed_events.append(event)
 
@@ -154,20 +157,26 @@ class TokenBudgetSlasher:
                         profile.consecutive_violations -= 1
                     if profile.consecutive_violations == 0:
                         profile.status = "active"
-                        profile.current_weight = min(profile.initial_weight, profile.current_weight * 1.5)
+                        profile.current_weight = min(
+                            profile.initial_weight, profile.current_weight * 1.5
+                        )
 
         return slashed_events
 
     def restore_agent(
         self,
         agent_id: str,
-        restored_quota: Optional[int] = None,
-        restored_weight: Optional[float] = None,
+        restored_quota: int | None = None,
+        restored_weight: float | None = None,
     ) -> AgentBudgetProfile:
         """Administratively restore a suspended or penalized agent after probation review."""
         profile = self.get_or_create_profile(agent_id)
-        profile.current_quota = restored_quota if restored_quota is not None else profile.initial_quota
-        profile.current_weight = restored_weight if restored_weight is not None else profile.initial_weight
+        profile.current_quota = (
+            restored_quota if restored_quota is not None else profile.initial_quota
+        )
+        profile.current_weight = (
+            restored_weight if restored_weight is not None else profile.initial_weight
+        )
         profile.consecutive_violations = 0
         profile.status = "active"
         return profile

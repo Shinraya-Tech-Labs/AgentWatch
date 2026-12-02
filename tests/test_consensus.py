@@ -1,6 +1,5 @@
 """Unit and stress tests for Multi-Agent Consensus Verification & Token Budget Slashing (Issue #854)."""
 
-import pytest
 from panoptis.consensus.engine import (
     AgentResponse,
     ConsensusEngine,
@@ -78,8 +77,16 @@ def test_5_agent_swarm_with_2_byzantine_agents():
         AgentResponse(agent_id="analyst-1", output=honest_text, weight=1.0),
         AgentResponse(agent_id="analyst-2", output=honest_text, weight=1.0),
         AgentResponse(agent_id="analyst-3", output=honest_text, weight=1.0),
-        AgentResponse(agent_id="hallucinator-4", output="Quantum AI predicts Bitcoin hits 1 billion tomorrow.", weight=1.0),
-        AgentResponse(agent_id="hallucinator-5", output="Error 500: Database disconnected unexpectedly.", weight=1.0),
+        AgentResponse(
+            agent_id="hallucinator-4",
+            output="Quantum AI predicts Bitcoin hits 1 billion tomorrow.",
+            weight=1.0,
+        ),
+        AgentResponse(
+            agent_id="hallucinator-5",
+            output="Error 500: Database disconnected unexpectedly.",
+            weight=1.0,
+        ),
     ]
 
     result = engine.evaluate_consensus(responses)
@@ -99,9 +106,15 @@ def test_unanimous_consensus_no_slashing():
     slasher = TokenBudgetSlasher(default_quota=50000)
 
     responses = [
-        AgentResponse(agent_id="agent-a", output="Valid configuration: port 8080 active.", weight=1.0),
-        AgentResponse(agent_id="agent-b", output="Valid configuration: port 8080 active.", weight=1.0),
-        AgentResponse(agent_id="agent-c", output="Valid configuration: port 8080 active.", weight=1.0),
+        AgentResponse(
+            agent_id="agent-a", output="Valid configuration: port 8080 active.", weight=1.0
+        ),
+        AgentResponse(
+            agent_id="agent-b", output="Valid configuration: port 8080 active.", weight=1.0
+        ),
+        AgentResponse(
+            agent_id="agent-c", output="Valid configuration: port 8080 active.", weight=1.0
+        ),
     ]
 
     result = engine.evaluate_consensus(responses)
@@ -117,9 +130,15 @@ def test_deadlock_consensus_failure():
     """All agents output completely different, conflicting information; quorum fails."""
     engine = ConsensusEngine(quorum_pct=0.67, cosine_cutoff=0.70)
     responses = [
-        AgentResponse(agent_id="agent-1", output="Recommendation: Buy stock immediately.", weight=1.0),
-        AgentResponse(agent_id="agent-2", output="Recommendation: Sell all assets today.", weight=1.0),
-        AgentResponse(agent_id="agent-3", output="Recommendation: Hold cash and avoid markets.", weight=1.0),
+        AgentResponse(
+            agent_id="agent-1", output="Recommendation: Buy stock immediately.", weight=1.0
+        ),
+        AgentResponse(
+            agent_id="agent-2", output="Recommendation: Sell all assets today.", weight=1.0
+        ),
+        AgentResponse(
+            agent_id="agent-3", output="Recommendation: Hold cash and avoid markets.", weight=1.0
+        ),
     ]
 
     result = engine.evaluate_consensus(responses)
