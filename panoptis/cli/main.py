@@ -2927,9 +2927,19 @@ def doctor(
     for component, state, detail in v3_health():
         table.add_row(component, f"[{colors.get(state, 'white')}]{state}[/] {detail}")
 
+    from panoptis.cli._utils.health import run_checks
+    from panoptis.storage.store import panoptis_home
+
+    health = run_checks(store.engine, panoptis_home())
+    health_colors = {"OK": "green", "WARN": "yellow", "FAIL": "red"}
+    for component, state, detail in health:
+        table.add_row(component, f"[{health_colors[state]}]{state}[/] {escape(detail)}")
+
     console.print(table)
     for warning in hook_warnings:
         console.print(f"[yellow]{escape(warning)}[/yellow]")
+    if any(state == "FAIL" for _, state, _ in health):
+        raise typer.Exit(1)
 
 
 # ─────────────────────────────────────────────
