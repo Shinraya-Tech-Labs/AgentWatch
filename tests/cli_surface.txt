@@ -237,6 +237,14 @@ command: panoptis evidence verify-bundle
     param bundle kind=TyperArgument type=path required=True default=None flags=bundle help="bundle written by 'evidence export'"
     param expect_head kind=TyperOption type=str required=False default=None flags=--expect-head help='SEQ:SEGMENT_HASH'
 
+command: panoptis export
+    help: [bold]Export[/bold] a run as a Markdown incident brief or JSONL evidence envelopes.
+    short_help: 
+    param fmt kind=TyperOption type=str required=False default='markdown' flags=--format help='markdown (incident brief) | jsonl (evidence envelopes)'
+    param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Write here instead of stdout.'
+    param run kind=TyperArgument type=str required=False default='latest' flags=run help="run id/prefix, name, 'latest' or 'latest~N'"
+    param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+
 command: panoptis forecast
     help: EXPERIMENTAL outcome forecast for a (partial) run, with calibration evidence.
     short_help: 
