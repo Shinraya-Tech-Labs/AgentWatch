@@ -73,6 +73,9 @@ class EventType(str, Enum):
     # LLM intent
     AGENT_INTENT = "agent.intent"
 
+    # Cost governance
+    COST_LIMIT_EXCEEDED = "cost.limit_exceeded"
+
     # Generic
     CUSTOM = "custom"
 
@@ -124,6 +127,18 @@ class TokenUsage(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     estimated_cost_usd: float | None = None
+
+
+# Event metadata keys that tell usage consumers how to count an event's ``token_usage``.
+# ``USAGE_MESSAGE_ID_KEY``: the provider's message id; several events can repeat the same
+# message's usage, which must be counted once.
+USAGE_MESSAGE_ID_KEY = "llm_message_id"
+# ``USAGE_SCOPE_KEY == USAGE_SCOPE_CUMULATIVE``: the usage is the run's running total so far,
+# not one more step, and must not be added to the per-step sum.
+USAGE_SCOPE_KEY = "usage_scope"
+USAGE_SCOPE_CUMULATIVE = "cumulative"
+# Run total in USD as reported by the agent CLI itself (Claude Code's ``total_cost_usd``).
+REPORTED_TOTAL_COST_KEY = "reported_total_cost_usd"
 
 
 class ToolCallData(BaseModel):
