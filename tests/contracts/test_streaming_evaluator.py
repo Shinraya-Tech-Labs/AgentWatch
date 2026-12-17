@@ -592,3 +592,37 @@ def test_temporal_window_expiration_and_future_contracts(
     assert set(assessment.support_obs_ids) == (
         {"obs-target", "obs-witness"} if supported else set()
     )
+
+
+def test_out_of_order_expired_events_are_evicted():
+    """Expired events arriving behind newer events must be evicted from buffer and indices (#850)."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def make_evt(name: str, seconds: int):
+        return make_test_event(name, "tool.done", start + timedelta(seconds=seconds))
+
+    # 1. Chronological vs reversed delivery retain only the in-window event
+    ordered = StreamingContractEvaluator(max_window_seconds=10, lateness_tolerance_seconds=5)
+    ordered.ingest(make_evt("old", 80))
+    ordered.ingest(make_evt("fresh", 100))
+    assert ordered.retained_count == 1
+
+    reversed_eval = StreamingContractEvaluator(max_window_seconds=10, lateness_tolerance_seconds=5)
+    reversed_eval.ingest(make_evt("fresh", 100))
+    reversed_eval.ingest(make_evt("old", 80))
+    assert reversed_eval.retained_count == 1
+    assert ("tool.done", None) in reversed_eval._events_by_op_join
+    assert [e.event_id for e in reversed_eval._events_by_op_join[("tool.done", None)]] == ["fresh"]
+
+    # 2. Boundary: event exactly on horizon (T+85) is retained; T+84 is evicted
+    boundary = StreamingContractEvaluator(max_window_seconds=10, lateness_tolerance_seconds=5)
+    boundary.ingest(make_evt("fresh", 100))
+    boundary.ingest(make_evt("on-horizon", 85))
+    boundary.ingest(make_evt("before-horizon", 84))
+    assert boundary.retained_count == 2
+    assert set(boundary._events.keys()) == {"fresh", "on-horizon"}
+
+    # 3. Backlog of expired events does not grow memory while watermark is fixed
+    for i in range(200):
+        reversed_eval.ingest(make_evt(f"backlog-{i}", 80))
+    assert reversed_eval.retained_count == 1
