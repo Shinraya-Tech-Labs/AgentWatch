@@ -10,7 +10,7 @@
       "login": "SHAURYASANYAL3",
       "avatar_url": "https://github.com/SHAURYASANYAL3.png",
       "html_url": "https://github.com/SHAURYASANYAL3",
-      "contributions": 114
+      "contributions": 116
     },
     {
       "login": "pavsoss",
@@ -61,6 +61,12 @@
       "contributions": 11
     },
     {
+      "login": "shreyansh52-cyber",
+      "avatar_url": "https://github.com/shreyansh52-cyber.png",
+      "html_url": "https://github.com/shreyansh52-cyber",
+      "contributions": 9
+    },
+    {
       "login": "prachishelke1312",
       "avatar_url": "https://github.com/prachishelke1312.png",
       "html_url": "https://github.com/prachishelke1312",
@@ -103,21 +109,27 @@
       "contributions": 5
     },
     {
-      "login": "Subodh-17",
-      "avatar_url": "https://github.com/Subodh-17.png",
-      "html_url": "https://github.com/Subodh-17",
-      "contributions": 4
-    },
-    {
       "login": "rohitkumarnaidu",
       "avatar_url": "https://github.com/rohitkumarnaidu.png",
       "html_url": "https://github.com/rohitkumarnaidu",
       "contributions": 4
     },
     {
+      "login": "Subodh-17",
+      "avatar_url": "https://github.com/Subodh-17.png",
+      "html_url": "https://github.com/Subodh-17",
+      "contributions": 4
+    },
+    {
       "login": "Human-Gechi",
       "avatar_url": "https://github.com/Human-Gechi.png",
       "html_url": "https://github.com/Human-Gechi",
+      "contributions": 2
+    },
+    {
+      "login": "Trunal2005",
+      "avatar_url": "https://github.com/Trunal2005.png",
+      "html_url": "https://github.com/Trunal2005",
       "contributions": 2
     },
     {
@@ -184,12 +196,6 @@
       "login": "vedant-kawale-27",
       "avatar_url": "https://github.com/vedant-kawale-27.png",
       "html_url": "https://github.com/vedant-kawale-27",
-      "contributions": 1
-    },
-    {
-      "login": "Trunal2005",
-      "avatar_url": "https://github.com/Trunal2005.png",
-      "html_url": "https://github.com/Trunal2005",
       "contributions": 1
     },
     {
@@ -295,6 +301,6 @@
       "contributions": 1
     }
   ],
-  "updated_at": "2026-12-17T12:58:11Z",
-  "total": 49
+  "updated_at": "2026-12-17T15:21:52Z",
+  "total": 50
 }
