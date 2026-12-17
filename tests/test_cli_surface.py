@@ -31,9 +31,12 @@ and commit the diff, so the change to the public interface is explicit in review
 from __future__ import annotations
 
 import difflib
+import enum
 import os
 import subprocess
 import sys
+import types
+import typing
 from pathlib import Path, PurePath
 
 import pytest
@@ -44,12 +47,47 @@ from panoptis.cli.main import app
 GOLDEN = Path(__file__).parent / "cli_surface.txt"
 
 
+def _annotation_type_name(annotation: object) -> str:
+    """Click-style type name for a Python annotation (typer 0.28+ keeps no click type on params)."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        members = [a for a in typing.get_args(annotation) if a is not type(None)]
+        annotation = members[0] if members else str
+    if typing.get_origin(annotation) in (list, tuple) and typing.get_args(annotation):
+        return _annotation_type_name(typing.get_args(annotation)[0])
+    if typing.get_origin(annotation) is typing.Literal or (
+        isinstance(annotation, type) and issubclass(annotation, enum.Enum)
+    ):
+        return "choice"
+    if isinstance(annotation, type):
+        if issubclass(annotation, bool):
+            return "boolean"
+        if issubclass(annotation, PurePath):
+            return "path"
+        for py_type, name in ((int, "int"), (float, "float")):
+            if issubclass(annotation, py_type):
+                return name
+    return "str"
+
+
+def _type_name(param: object) -> str:
+    click_type = getattr(param, "type", None)
+    if click_type is not None:
+        return getattr(click_type, "name", "?")
+    descriptor = getattr(param, "type_descriptor", None)
+    if descriptor is None:
+        return "?"
+    name = _annotation_type_name(descriptor.annotation)
+    info = descriptor.parameter_info
+    bounded = getattr(info, "min", None) is not None or getattr(info, "max", None) is not None
+    return f"{name} range" if bounded and name in ("int", "float") else name
+
+
 def _params(cmd: object) -> list[str]:
     """One stable line per parameter: name, kind, type, required, default, flags."""
     lines: list[str] = []
     for param in getattr(cmd, "params", []):
         kind = type(param).__name__
-        type_name = getattr(getattr(param, "type", None), "name", "?")
+        type_name = _type_name(param)
         # click renamed param type names ("str" → "text", "int" → "integer"); normalize so the golden
         # file records the CLI surface rather than the installed click version.
         type_name = {"text": "str", "integer": "int", "integer range": "int range"}.get(
