@@ -129,6 +129,7 @@ command: panoptis dependents
 command: panoptis doctor
     help: [bold]Doctor[/bold]: Check PANOPTIS installation health and manage schema migrations.
     short_help: 
+    param check_env kind=TyperOption type=boolean required=False default=True flags=--check-env help='Run environment and runtime health checks.'
     param downgrade_schema kind=TyperOption type=int required=False default=None flags=--downgrade-schema help='Roll back schema to a specific prior version (e.g., 1).'
     param rollback_derived kind=TyperOption type=boolean required=False default=False flags=--rollback-derived help='Safely roll back derived interpretation tables without touching raw evidence.'
     param seal_pending kind=TyperOption type=boolean required=False default=False flags=--seal-pending help='Seal all pending unsealed observations into hash-chained segments.'

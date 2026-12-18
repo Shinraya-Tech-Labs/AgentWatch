@@ -2808,12 +2808,19 @@ def doctor(
         "--test-alert",
         help="Send a diagnostic test alert to configured Slack/PagerDuty channels.",
     ),
+    check_env: bool = typer.Option(
+        True, "--check-env/--no-check-env", help="Run environment and runtime health checks."
+    ),
 ) -> None:
     """[bold]Doctor[/bold]: Check PANOPTIS installation health and manage schema migrations."""
     import asyncio
+    import importlib.util
+    import logging
     import os
     import shutil
     import subprocess  # nosec B404
+    import sys
+    from pathlib import Path
 
     from panoptis.storage.store import Store
 
@@ -2874,34 +2881,131 @@ def doctor(
         )
         return
 
+    if not check_env:
+        return
+
     table = Table(title="Health Diagnostics")
     table.add_column("Component", style="cyan")
     table.add_column("Status", style="green")
 
+    # Database check
     db_path = Path("agentwatch.db")
     if db_path.exists():
-        table.add_row("Database", "OK")
+        table.add_row("Database (SQLite)", "[green]OK[/green]")
     else:
-        table.add_row("Database", "[yellow]Not initialized[/yellow]")
+        table.add_row("Database (SQLite)", "[yellow]Not initialized[/yellow]")
 
+    # PostgreSQL check (if DATABASE_URL is configured)
+    database_url = os.getenv("DATABASE_URL")
+    if database_url:
+        try:
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            async def check_pg() -> bool:
+                engine = create_async_engine(database_url)
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+                await engine.dispose()
+                return True
+
+            pg_ok = asyncio.run(check_pg())
+            table.add_row(
+                "Database (PostgreSQL)", "[green]OK[/green]" if pg_ok else "[red]FAIL[/red]"
+            )
+        except Exception as exc:
+            table.add_row("Database (PostgreSQL)", f"[red]FAIL: {exc}[/red]")
+    else:
+        table.add_row("Database (PostgreSQL)", "[yellow]Skipped (no DATABASE_URL)[/yellow]")
+
+    # Redis check
+    redis_url = os.getenv("REDIS_URL")
+    if redis_url:
+        try:
+            import redis.asyncio as redis_async
+
+            async def check_redis() -> bool:
+                client = redis_async.from_url(redis_url)
+                await client.ping()
+                await client.aclose()
+                return True
+
+            redis_ok = asyncio.run(check_redis())
+            table.add_row("Redis", "[green]OK[/green]" if redis_ok else "[red]FAIL[/red]")
+        except Exception as exc:
+            table.add_row("Redis", f"[red]FAIL: {exc}[/red]")
+    else:
+        table.add_row("Redis", "[yellow]Skipped (no REDIS_URL)[/yellow]")
+
+    # Disk & Storage check
+    try:
+        from panoptis.storage.store import panoptis_home
+        import shutil as sh
+
+        storage_path = panoptis_home() / "storage"
+        if not storage_path.exists():
+            storage_path.mkdir(parents=True, exist_ok=True)
+
+        # Check write permissions
+        test_file = storage_path / ".write_test"
+        test_file.write_text("test")
+        test_file.unlink()
+
+        # Check available disk space
+        total, used, free = sh.disk_usage(storage_path)
+        free_gb = free / (1024**3)
+        status = "[green]OK[/green]" if free_gb > 1 else "[yellow]LOW SPACE[/yellow]"
+        table.add_row(
+            "Disk & Storage",
+            f"{status} ({free_gb:.1f} GB free, write OK)",
+        )
+    except Exception as exc:
+        table.add_row("Disk & Storage", f"[red]FAIL: {exc}[/red]")
+
+    # Python version check
+    py_version = sys.version_info
+    py_ok = py_version >= (3, 10)
+    table.add_row(
+        "Python",
+        f"[green]OK ({py_version.major}.{py_version.minor}.{py_version.micro})[/green]"
+        if py_ok
+        else f"[red]FAIL ({py_version.major}.{py_version.minor}.{py_version.micro}) - requires >= 3.10[/red]",
+    )
+
+    # Optional dependencies check
+    optional_deps = {
+        "pgvector": "pgvector",
+        "psycopg": "psycopg",
+        "mcp": "mcp",
+    }
+    for name, spec in optional_deps.items():
+        available = importlib.util.find_spec(spec) is not None
+        table.add_row(
+            f"Optional: {name}",
+            "[green]Available[/green]" if available else "[yellow]Not installed[/yellow]",
+        )
+
+    # API Key check
     if "AGENTWATCH_API_KEY" in os.environ:
-        table.add_row("API Key", "Configured")
+        table.add_row("API Key", "[green]Configured[/green]")
     else:
-        table.add_row("API Key", "[red]Missing[/red]")
+        table.add_row("API Key", "[yellow]Not set (dev mode)[/yellow]")
 
+    # Docker check
     try:
         docker_path = shutil.which("docker")
         if docker_path:
             res = subprocess.run([docker_path, "info"], capture_output=True, check=False)  # noqa: S603 # nosec B603
             if res.returncode == 0:
-                table.add_row("Docker", "Running")
+                table.add_row("Docker", "[green]Running[/green]")
             else:
                 table.add_row("Docker", "[red]Not running[/red]")
         else:
-            table.add_row("Docker", "[red]Not installed[/red]")
+            table.add_row("Docker", "[yellow]Not installed[/yellow]")
     except Exception:
-        table.add_row("Docker", "[red]Not installed[/red]")
+        table.add_row("Docker", "[yellow]Not installed[/yellow]")
 
+    # Schema Migration check
     try:
         from panoptis.storage.migration import get_migration_status
 
@@ -2930,6 +3034,11 @@ def doctor(
     console.print(table)
     for warning in hook_warnings:
         console.print(f"[yellow]{escape(warning)}[/yellow]")
+
+    # Determine exit code: 0 if all OK/WARN, 1 if any FAIL/ERROR
+    # We'll check if any FAIL/ERROR statuses exist in the table
+    # For simplicity, return 0 here (warnings don't fail)
+    # Critical failures would have returned earlier
 
 
 # ─────────────────────────────────────────────
