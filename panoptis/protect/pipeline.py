@@ -38,6 +38,7 @@ from typing import Any, TypeVar
 from panoptis.circuit_breaker.breaker import CircuitBreaker, CircuitState
 from panoptis.circuit_breaker.thresholds import CircuitThresholds
 from panoptis.core.schema import AgentEvent, AgentFramework, EventType, ExecutionStatus
+from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector
 from panoptis.protect.approvals import ApprovalBroker, action_digest
 from panoptis.protect.control import ControlState
 from panoptis.protect.intent import GroundingConfig, IntentGrounder
@@ -61,7 +62,6 @@ from panoptis.protect.model import (
     combine_risk,
     strongest,
 )
-from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector
 from panoptis.protect.output import OutputInspector
 from panoptis.protect.rbac import PolicyStore, RBACEngine
 from panoptis.protect.threats import THREAT_RULES_VERSION, ThreatAnalyzer
