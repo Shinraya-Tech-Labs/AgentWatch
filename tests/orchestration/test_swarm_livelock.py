@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import unittest
 
+from panoptis.orchestration import OrchestrationEngine, SwarmLivelockDetected
 from panoptis.orchestration.swarm_livelock import (
     ALERT_SWARM_LIVELOCK_PING_PONG,
     SwarmLivelockDetector,
@@ -91,6 +93,28 @@ class TestSwarmLivelockDetector(unittest.TestCase):
         detector.clear()
         self.assertEqual(detector.snapshot(), [])
         self.assertEqual(detector.detect_thrashing_clusters(), [])
+
+    def test_orchestration_engine_blocks_detected_message(self) -> None:
+        async def exercise() -> None:
+            engine = OrchestrationEngine(enable_swarm_livelock=True)
+            payload = {"task_description": "review the same dependency constraints"}
+            for _ in range(2):
+                await engine.send_message("coder", "reviewer", __import__(
+                    "panoptis.orchestration"
+                ).MessageType.QUERY, payload)
+                await engine.send_message("reviewer", "architect", __import__(
+                    "panoptis.orchestration"
+                ).MessageType.QUERY, payload)
+                with self.assertRaises(SwarmLivelockDetected):
+                    await engine.send_message(
+                        "architect",
+                        "coder",
+                        __import__("panoptis.orchestration").MessageType.QUERY,
+                        payload,
+                    )
+            self.assertTrue(engine.last_livelock_report.detected)
+
+        asyncio.run(exercise())
 
     def test_fifty_agent_handoff_recording_benchmark(self) -> None:
         detector = SwarmLivelockDetector(max_edges=1024)
