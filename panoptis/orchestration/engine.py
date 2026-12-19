@@ -16,7 +16,6 @@ from enum import Enum
 from typing import Any
 
 from panoptis.core.event_bus import EventBus, get_event_bus
-from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector, SwarmLivelockReport
 from panoptis.core.schema import (
     AgentEvent,
     AgentFramework,
@@ -25,6 +24,7 @@ from panoptis.core.schema import (
     ExecutionStatus,
     TaskNode,
 )
+from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector, SwarmLivelockReport
 
 logger = logging.getLogger(__name__)
 
