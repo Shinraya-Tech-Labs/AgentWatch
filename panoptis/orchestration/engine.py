@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any
 
 from panoptis.core.event_bus import EventBus, get_event_bus
+from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector, SwarmLivelockReport
 from panoptis.core.schema import (
     AgentEvent,
     AgentFramework,
@@ -44,6 +45,14 @@ class MessageType(str, Enum):
     RESPONSE = "response"
     BROADCAST = "broadcast"
     HEARTBEAT = "heartbeat"
+
+
+class SwarmLivelockDetected(RuntimeError):
+    """Raised when an outgoing agent message would continue a detected swarm livelock."""
+
+    def __init__(self, report: SwarmLivelockReport) -> None:
+        self.report = report
+        super().__init__(f"{report.alert_code}: {report.cycle_str}")
 
 
 @dataclass
@@ -240,6 +249,9 @@ class OrchestrationEngine:
         self,
         session_id: str | None = None,
         event_bus: EventBus | None = None,
+        *,
+        swarm_livelock_detector: SwarmLivelockDetector | None = None,
+        enable_swarm_livelock: bool = False,
     ):
         self.session_id = session_id or str(uuid.uuid4())
         self._bus = event_bus or get_event_bus()
@@ -249,6 +261,10 @@ class OrchestrationEngine:
         self._message_log: list[AgentMessage] = []
         self._active_graph: TaskGraph | None = None
         self._dispatch_lock = asyncio.Lock()
+        self.swarm_livelock = swarm_livelock_detector or (
+            SwarmLivelockDetector() if enable_swarm_livelock else None
+        )
+        self.last_livelock_report: SwarmLivelockReport | None = None
 
     def register_agent(self, agent: SubAgent) -> None:
         self._agents[agent.agent_id] = agent
@@ -282,6 +298,26 @@ class OrchestrationEngine:
         task_id: str | None = None,
         correlation_id: str | None = None,
     ) -> AgentMessage:
+        if self.swarm_livelock is not None:
+            report = self.swarm_livelock.record_handoff(
+                sender_id,
+                receiver_id,
+                " ".join(
+                    str(value)
+                    for value in (
+                        payload.get("task"),
+                        payload.get("task_description"),
+                        payload.get("message"),
+                        payload.get("prompt"),
+                        payload.get("instruction"),
+                    )
+                    if value is not None
+                ),
+            )
+            self.last_livelock_report = report
+            if report.detected:
+                raise SwarmLivelockDetected(report)
+
         msg = AgentMessage(
             sender_id=sender_id,
             receiver_id=receiver_id,
