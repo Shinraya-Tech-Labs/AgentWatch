@@ -98,11 +98,13 @@ class SwarmLivelockDetector:
 
         with self._lock:
             self._prune(now)
-            self._edges.append(edge)
             paths = self._paths(target.strip(), source.strip())
             for path in paths:
                 cycle = self._canonical_cycle((source.strip(), *path[:-1]))
                 occurrences = self._cycle_occurrences[cycle]
+                previous_completion = occurrences[-1][0] if occurrences else float("-inf")
+                if not self._path_is_fresh(path, previous_completion):
+                    continue
                 previous_payload = occurrences[-1][1] if occurrences else text
                 occurrences.append((now, text))
                 while occurrences and now - occurrences[0][0] > self.window_seconds:
@@ -131,6 +133,7 @@ class SwarmLivelockDetector:
                             "edge_count": len(self._edges),
                         },
                     )
+            self._edges.append(edge)
         return SwarmLivelockReport(detected=False)
 
     def detect_thrashing_clusters(self) -> list[dict[str, Any]]:
@@ -209,6 +212,17 @@ class SwarmLivelockDetector:
                 occurrences.popleft()
             if not occurrences:
                 del self._cycle_occurrences[cycle]
+
+    def _path_is_fresh(self, path: tuple[str, ...], after: float) -> bool:
+        """A cycle counts again only after every edge in its path was refreshed."""
+        latest: dict[tuple[str, str], float] = {}
+        for edge in self._edges:
+            key = (edge.source, edge.target)
+            latest[key] = max(latest.get(key, float("-inf")), edge.timestamp)
+        return all(
+            latest.get((source, target), float("-inf")) > after
+            for source, target in zip(path, path[1:])
+        )
 
     def _paths(self, start: str, goal: str) -> list[tuple[str, ...]]:
         adjacency: dict[str, list[str]] = defaultdict(list)
