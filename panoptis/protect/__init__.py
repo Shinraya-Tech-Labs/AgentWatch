@@ -89,6 +89,12 @@ from panoptis.protect.model import (
     Verdict,
 )
 from panoptis.protect.output import OutputInspector
+from panoptis.orchestration.swarm_livelock import (
+    ALERT_SWARM_LIVELOCK_PING_PONG,
+    SwarmLivelockDetector,
+    SwarmLivelockReport,
+    semantic_progress_delta,
+)
 from panoptis.protect.pipeline import ProtectionConfig, ProtectionPipeline
 from panoptis.protect.pqc_attestation import (
     PQCAlgorithm,
@@ -132,6 +138,10 @@ from panoptis.protect.wasi_sandbox import (
 
 __all__ = [
     "ActionBlocked",
+    "ALERT_SWARM_LIVELOCK_PING_PONG",
+    "SwarmLivelockDetector",
+    "SwarmLivelockReport",
+    "semantic_progress_delta",
     "ApprovalBroker",
     "ApprovalError",
     "action_digest",
