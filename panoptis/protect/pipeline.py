@@ -62,6 +62,7 @@ from panoptis.protect.model import (
     strongest,
 )
 from panoptis.protect.output import OutputInspector
+from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector
 from panoptis.protect.rbac import PolicyStore, RBACEngine
 from panoptis.protect.threats import THREAT_RULES_VERSION, ThreatAnalyzer
 
@@ -109,6 +110,10 @@ class ProtectionConfig:
     enable_crescendo_drift: bool = False
     enable_memory_sentry: bool = False
     enable_rag_sanitizer: bool = False
+    enable_swarm_livelock: bool = False
+    swarm_livelock_window_seconds: float = 180.0
+    swarm_livelock_repeat_threshold: int = 2
+    swarm_livelock_progress_epsilon: float = 0.18
 
     @classmethod
     def sovereign(cls, **kwargs: Any) -> ProtectionConfig:
@@ -216,6 +221,7 @@ class ProtectionPipeline:
         ltl: Any = None,
         integrity: Any = None,
         temporal_simulator: Any = None,
+        swarm_livelock: SwarmLivelockDetector | None = None,
     ) -> None:
         self.config = config or ProtectionConfig()
         if self.config.mode not in ("enforce", "observe"):
@@ -232,6 +238,15 @@ class ProtectionPipeline:
         self.control = control or ControlState(ledger)
         self.threats = threats or ThreatAnalyzer()
         self.loops = loops or LoopDetector(LoopConfig())
+        self.swarm_livelock = swarm_livelock or (
+            SwarmLivelockDetector(
+                window_seconds=self.config.swarm_livelock_window_seconds,
+                repeat_threshold=self.config.swarm_livelock_repeat_threshold,
+                progress_epsilon=self.config.swarm_livelock_progress_epsilon,
+            )
+            if self.config.enable_swarm_livelock
+            else None
+        )
         self.intent = intent or IntentGrounder(GroundingConfig())
         self.output = output or OutputInspector(on_injection=self.config.on_injection)
         if sandbox is not None:
@@ -586,6 +601,8 @@ class ProtectionPipeline:
                         action.scope, action.call_id, action.tool, action.arguments
                     ),
                 )
+                if self.swarm_livelock is not None:
+                    findings += timed("swarm_livelock", lambda: self._check_swarm_livelock(action))
                 findings += timed(
                     "intent",
                     lambda: self.intent.ground(
@@ -646,6 +663,59 @@ class ProtectionPipeline:
         timings["total"] = round((time.perf_counter() - t0) * 1000, 3)
         self._after_decision(decision)
         return decision
+
+    def _check_swarm_livelock(self, action: ToolAction) -> list[Finding]:
+        """Record an explicit agent handoff and turn repeated low-progress cycles into HITL."""
+        detector = self.swarm_livelock
+        if detector is None:
+            return []
+        args = action.arguments
+        target = next(
+            (
+                args.get(key)
+                for key in ("to_agent", "target_agent", "target_agent_id", "receiver_id",
+                            "recipient_agent_id", "delegate_to")
+                if isinstance(args.get(key), str) and args.get(key).strip()
+            ),
+            None,
+        )
+        if target is None:
+            return []
+        payload_parts = [
+            str(value)
+            for value in (
+                action.objective,
+                action.reasoning,
+                args.get("task"),
+                args.get("task_description"),
+                args.get("message"),
+                args.get("prompt"),
+                args.get("instruction"),
+            )
+            if value is not None
+        ]
+        report = detector.record_handoff(
+            action.agent_id,
+            target,
+            " ".join(payload_parts),
+        )
+        if not report.detected:
+            return []
+        return [
+            Finding(
+                Stage.LOOP,
+                report.alert_code or "SWARM_LIVELOCK_PING_PONG",
+                Severity.CRITICAL,
+                f"Repeated low-progress agent handoff cycle detected: {report.cycle_str}",
+                {
+                    **report.evidence,
+                    "participating_agents": list(report.participating_agents),
+                    "requires_hitl": report.requires_hitl,
+                },
+                None,
+                Verdict.ESCALATE_HITL,
+            )
+        ]
 
     def _session_for(self, action: ToolAction) -> SessionInfo | None:
         with self._lock:
