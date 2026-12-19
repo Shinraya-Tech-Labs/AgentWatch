@@ -88,13 +88,13 @@ from panoptis.protect.model import (
     ToolAction,
     Verdict,
 )
-from panoptis.protect.output import OutputInspector
 from panoptis.orchestration.swarm_livelock import (
     ALERT_SWARM_LIVELOCK_PING_PONG,
     SwarmLivelockDetector,
     SwarmLivelockReport,
     semantic_progress_delta,
 )
+from panoptis.protect.output import OutputInspector
 from panoptis.protect.pipeline import ProtectionConfig, ProtectionPipeline
 from panoptis.protect.pqc_attestation import (
     PQCAlgorithm,
