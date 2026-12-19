@@ -292,6 +292,8 @@ def _load_session_file(path: Path):
 # Reusable --api-key option for commands that call protected API endpoints.
 # Falls back to the AGENTWATCH_API_KEY environment variable when the flag is
 # omitted; an explicit flag takes precedence.
+API_URL_HELP = "PANOPTIS API base URL."
+
 API_KEY_OPTION = typer.Option(
     None,
     "--api-key",
@@ -339,11 +341,15 @@ def _dry_run_print(action: str, detail: str = "") -> None:
 @session_app.command(name="watch")
 def watch(
     prompt: str | None = typer.Argument(None, help="Prompt to run with the agent"),
-    model: str = typer.Option("claude-opus-4-5", "--model", "-m"),
+    model: str = typer.Option(
+        "claude-opus-4-5", "--model", "-m", help="LLM model name to use with the agent"
+    ),
     agent: str = typer.Option(
         "claude", "--agent", "-a", help="Agent to use: claude|ollama|opencode|antigravity"
     ),
-    max_turns: int = typer.Option(50, "--max-turns"),
+    max_turns: int = typer.Option(
+        50, "--max-turns", help="Maximum number of agent turns before stopping"
+    ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Save session to file"),
     no_safety: bool = typer.Option(False, "--no-safety", help="Disable safety checks (dangerous)"),
     policy: str = typer.Option(
@@ -690,9 +696,11 @@ def replay(
 
 @session_app.command(name="list")
 def sessions(
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
-    limit: int = typer.Option(20, "--limit", "-n"),
-    framework: str | None = typer.Option(None, "--framework"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
+    limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of sessions to return"),
+    framework: str | None = typer.Option(
+        None, "--framework", help="Filter sessions by agent framework"
+    ),
     api_key: str | None = API_KEY_OPTION,
 ) -> None:
     """[bold]List[/bold] recent agent sessions from the PANOPTIS API."""
@@ -744,7 +752,7 @@ def export(
         ExportFormat.json, "--format", help="Export format: json, md, jsonl or csv"
     ),
     output: Path | None = typer.Option(None, "--output", "-o", help="Custom output file path"),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     api_key: str | None = API_KEY_OPTION,
 ) -> None:
     """[bold]Export[/bold] a session replay to a portable JSON, Markdown, JSONL or CSV file."""
@@ -1099,7 +1107,12 @@ def confidence(
 @safety_app.command(name="check")
 def safety(
     command: str = typer.Argument(..., help="Command to risk-score"),
-    verbose: bool = typer.Option(False, "--verbose", "-v"),
+    verbose: bool = typer.Option(
+        False,
+        "--verbose",
+        "-v",
+        help="Verbose output (accepted for compatibility; full report is always shown)",
+    ),
 ) -> None:
     """
     [bold]Score[/bold] the risk level of a shell command.
@@ -1308,7 +1321,7 @@ def cost_report(
     group_by: str = typer.Option(
         "framework", "--group-by", help="Group by: framework, agent, or status."
     ),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     api_key: str | None = API_KEY_OPTION,
     as_json: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
 ) -> None:
@@ -1514,9 +1527,13 @@ def _print_eval_report(report: EvalReport) -> None:
 @server_app.command(name="start")
 def serve(
     # loopback by default (TO-009): exposing the API on other interfaces is a deliberate --host
-    host: str = typer.Option("127.0.0.1", "--host"),
-    port: int = typer.Option(8000, "--port"),
-    reload: bool = typer.Option(False, "--reload"),
+    host: str = typer.Option(
+        "127.0.0.1", "--host", help="Host interface to bind the API server to"
+    ),
+    port: int = typer.Option(8000, "--port", help="Port to bind the API server to"),
+    reload: bool = typer.Option(
+        False, "--reload", help="Enable auto-reload on source file changes"
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -1576,7 +1593,7 @@ def serve(
 
 @server_app.command(name="top")
 def top(
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     refresh_rate: float = typer.Option(1.0, "--refresh", min=0.1, help="Refresh rate in seconds"),
     api_key: str | None = API_KEY_OPTION,
     cooldown: int = typer.Option(
@@ -1699,7 +1716,7 @@ def top(
 
 @server_app.command(name="status")
 def status(
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     refresh_rate: float = typer.Option(
         1.0, "--refresh", min=0.1, help="Refresh rate in seconds (must be >= 0.1)"
     ),
@@ -1826,7 +1843,7 @@ def status(
 def compare(
     session_id_1: str = typer.Argument(..., help="ID of the first session to compare"),
     session_id_2: str = typer.Argument(..., help="ID of the second session to compare"),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     api_key: str | None = API_KEY_OPTION,
 ) -> None:
     """[bold]Compare[/bold] confidence and quality metrics across two sessions."""
@@ -2571,7 +2588,7 @@ def session_prune(
     older_than: str = typer.Option(
         ..., "--older-than", help="Age of sessions to prune (e.g. 30d, 12h)"
     ),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Preview what would be deleted without taking action"
     ),
@@ -2661,7 +2678,7 @@ def compliance_export_csv(
         "--include-allowed",
         help="Include allowed actions (denials only by default)",
     ),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     api_key: str | None = API_KEY_OPTION,
 ) -> None:
     """Export compliance audit log as CSV from the running API server."""
@@ -2951,7 +2968,7 @@ def doctor(
 def export_csv(
     session_id: str = typer.Argument(..., help="ID of the session to export"),
     out: str = typer.Option("report.csv", "--out", help="Custom output file path"),
-    api_url: str = typer.Option("http://localhost:8000", "--api"),
+    api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
     api_key: str | None = API_KEY_OPTION,
 ) -> None:
     """[bold]Export-csv[/bold] a session replay to a CSV file."""
