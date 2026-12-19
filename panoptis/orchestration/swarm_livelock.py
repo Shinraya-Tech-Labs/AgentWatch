@@ -103,12 +103,14 @@ class SwarmLivelockDetector:
             for path in paths:
                 cycle = self._canonical_cycle((source.strip(), *path[:-1]))
                 occurrences = self._cycle_occurrences[cycle]
+                previous_payload = occurrences[-1][1] if occurrences else text
                 occurrences.append((now, text))
                 while occurrences and now - occurrences[0][0] > self.window_seconds:
                     occurrences.popleft()
                 repetitions = len(occurrences)
-                baseline = occurrences[0][1]
-                delta = semantic_progress_delta(baseline, text)
+                # Compare adjacent cycle completions, not the first and current payload:
+                # a progressive workflow may eventually revisit an earlier representation.
+                delta = semantic_progress_delta(previous_payload, text)
                 if repetitions >= self.repeat_threshold and delta < self.progress_epsilon:
                     participants = tuple(cycle)
                     return SwarmLivelockReport(
@@ -254,7 +256,8 @@ def semantic_progress_delta(first: str, current: str) -> float:
 def _semantic_features(text: str) -> dict[str, float]:
     normalized = " ".join(_TOKEN_RE.findall(text.lower()))
     tokens = _TOKEN_RE.findall(normalized)
-    features: Counter[str] = Counter({f"w:{token}": 2 for token in tokens})
+    features: Counter[str] = Counter()
+    features.update({f"w:{token}": 2 for token in tokens})
     compact = f"  {normalized}  "
     features.update(f"c:{compact[index:index + 3]}" for index in range(max(0, len(compact) - 2)))
     return dict(features)
