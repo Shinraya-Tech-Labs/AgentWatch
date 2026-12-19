@@ -61,8 +61,8 @@ from panoptis.protect.model import (
     combine_risk,
     strongest,
 )
-from panoptis.protect.output import OutputInspector
 from panoptis.orchestration.swarm_livelock import SwarmLivelockDetector
+from panoptis.protect.output import OutputInspector
 from panoptis.protect.rbac import PolicyStore, RBACEngine
 from panoptis.protect.threats import THREAT_RULES_VERSION, ThreatAnalyzer
 
