@@ -214,6 +214,8 @@ class SwarmLivelockDetector:
         adjacency: dict[str, list[str]] = defaultdict(list)
         for edge in self._edges:
             adjacency[edge.source].append(edge.target)
+        for source in adjacency:
+            adjacency[source] = sorted(set(adjacency[source]))
         found: list[tuple[str, ...]] = []
         stack: list[tuple[str, tuple[str, ...]]] = [(start, (start,))]
         while stack and len(found) < self.max_cycle_paths:
