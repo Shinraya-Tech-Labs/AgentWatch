@@ -20,6 +20,7 @@ __all__ = [
     "TaskGraph",
     "SharedMemoryBus",
     "OrchestrationEngine",
+    "SwarmLivelockDetected",
     "HandoffGraphTracker",
     "HandoffDeadlockReport",
     "ALERT_AGENT_DELEGATION_DEADLOCK",
