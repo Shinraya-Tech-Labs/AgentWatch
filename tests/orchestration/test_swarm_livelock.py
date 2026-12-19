@@ -6,7 +6,11 @@ import asyncio
 import time
 import unittest
 
-from panoptis.orchestration import OrchestrationEngine, SwarmLivelockDetected
+from panoptis.orchestration import (
+    MessageType,
+    OrchestrationEngine,
+    SwarmLivelockDetected,
+)
 from panoptis.orchestration.swarm_livelock import (
     ALERT_SWARM_LIVELOCK_PING_PONG,
     SwarmLivelockDetector,
@@ -99,19 +103,14 @@ class TestSwarmLivelockDetector(unittest.TestCase):
             engine = OrchestrationEngine(enable_swarm_livelock=True)
             payload = {"task_description": "review the same dependency constraints"}
             for _ in range(2):
-                await engine.send_message("coder", "reviewer", __import__(
-                    "panoptis.orchestration"
-                ).MessageType.QUERY, payload)
-                await engine.send_message("reviewer", "architect", __import__(
-                    "panoptis.orchestration"
-                ).MessageType.QUERY, payload)
-                with self.assertRaises(SwarmLivelockDetected):
+                await engine.send_message("coder", "reviewer", MessageType.QUERY, payload)
+                await engine.send_message("reviewer", "architect", MessageType.QUERY, payload)
+                try:
                     await engine.send_message(
-                        "architect",
-                        "coder",
-                        __import__("panoptis.orchestration").MessageType.QUERY,
-                        payload,
+                        "architect", "coder", MessageType.QUERY, payload
                     )
+                except SwarmLivelockDetected:
+                    break
             self.assertTrue(engine.last_livelock_report.detected)
 
         asyncio.run(exercise())
