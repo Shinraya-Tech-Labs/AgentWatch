@@ -71,6 +71,10 @@ export interface ProtectStatus {
   last_decision_at: string | null;
   killed: boolean | null;
   kill_reason: string | null;
+  kill_actor?: string | null;
+  killed_at?: string | null;
+  local_killed?: boolean | null;
+  sentinel_active?: boolean | null;
   suspended_agents: number;
   suspended_sessions: number;
   policy: { configured: boolean; digest: string | null };
@@ -211,6 +215,22 @@ export interface RbacCheck {
   reasons: string[];
 }
 
+export type SentinelChannel = 'clear' | 'kill_file' | 'memory_latch' | 'fail_closed';
+
+export interface SentinelStatus {
+  active: boolean;
+  file_present: boolean;
+  latched: boolean;
+  check_failed: boolean;
+  channel: SentinelChannel;
+}
+
+export interface FleetTelemetryStatus {
+  heartbeat_supported: boolean;
+  worker_acknowledgements_supported: boolean;
+  note: string | null;
+}
+
 export interface ControlState {
   tenant_id: string;
   killed: boolean;
@@ -218,8 +238,51 @@ export interface ControlState {
   kill_actor: string | null;
   killed_at: string | null;
   local_killed: boolean;
+  local_kill_reason?: string | null;
+  sentinel_active?: boolean;
+  sentinel?: SentinelStatus;
+  fleet_telemetry?: FleetTelemetryStatus;
   suspended_agents: Record<string, { reason?: string; actor?: string; at?: string }>;
   suspended_sessions: Record<string, { reason?: string; actor?: string; at?: string }>;
+}
+
+export interface ControlHistoryRecord {
+  obs_id?: string | null;
+  record_id?: string | null;
+  at?: string | null;
+  action: 'trip' | 'reset' | 'suspend' | 'resume' | string;
+  scope?: 'global' | 'agent' | 'session' | string | null;
+  target?: string | null;
+  tenant_id?: string | null;
+  reason?: string | null;
+  actor?: string | null;
+}
+
+export interface ControlHistoryResponse {
+  records: ControlHistoryRecord[];
+  count: number;
+}
+
+export type ControlStreamEventType =
+  | 'control.tripped'
+  | 'control.reset'
+  | 'control.suspended'
+  | 'control.resumed'
+  | 'control.sentinel_changed';
+
+export interface ControlStreamEvent {
+  event_type: ControlStreamEventType;
+  scope: 'global' | 'agent' | 'session';
+  action?: string;
+  target?: string | null;
+  tenant_id?: string | null;
+  actor?: string | null;
+  reason?: string | null;
+  obs_id?: string | null;
+  at?: string | null;
+  killed?: boolean;
+  sentinel_active?: boolean;
+  sentinel_channel?: SentinelChannel;
 }
 
 export interface EvidenceReport {

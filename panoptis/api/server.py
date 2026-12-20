@@ -14,10 +14,12 @@ import json
 import logging
 import os
 import re
+import threading
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -460,6 +462,608 @@ _alerting = AlertingEngine(
     )
 )
 _ws_clients: list[WebSocket] = []
+
+
+@dataclass
+class _ControlWSClient:
+    """Authenticated WebSocket subscriber for emergency control notifications."""
+
+    websocket: WebSocket
+    tenant_id: str | None  # None for cloud operator-only connections
+    scoped: bool
+    is_operator: bool
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+_control_ws_clients: list[_ControlWSClient] = []
+_control_ws_lock = threading.Lock()
+_control_ws_tasks: set[asyncio.Task[Any]] = set()
+_main_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _log_control_future(fut: Any) -> None:
+    if fut.cancelled():
+        return
+    exc = fut.exception()
+    if exc is not None:
+        logger.debug("Control WebSocket broadcast failed: %s", exc, exc_info=exc)
+
+
+async def _send_control_event(payload: dict[str, Any]) -> None:
+    scope = payload.get("scope")
+    tenant_id = payload.get("tenant_id")
+    with _control_ws_lock:
+        clients = list(_control_ws_clients)
+    targets = [
+        client
+        for client in clients
+        if scope == "global" or (client.tenant_id is not None and client.tenant_id == tenant_id)
+    ]
+    if not targets:
+        return
+
+    async def _deliver(client: _ControlWSClient) -> None:
+        async with client.send_lock:
+            try:
+                await client.websocket.send_json(payload)
+            except Exception:
+                logger.debug("Control WebSocket client send failed", exc_info=True)
+                with _control_ws_lock:
+                    if client in _control_ws_clients:
+                        _control_ws_clients.remove(client)
+
+    await asyncio.gather(*(_deliver(client) for client in targets), return_exceptions=True)
+
+
+def _validate_control_event(event: Any) -> bool:
+    if not isinstance(event, dict):
+        return False
+    event_type = event.get("event_type")
+    scope = event.get("scope")
+    tenant_id = event.get("tenant_id")
+    if not isinstance(event_type, str) or not event_type.strip():
+        return False
+    if scope == "global":
+        if tenant_id is not None:
+            return False
+    elif scope in ("agent", "session"):
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            return False
+    else:
+        return False
+    return True
+
+
+def broadcast_control_event(event: dict[str, Any]) -> bool:
+    """Validate and schedule a control-event broadcast onto the main asyncio loop.
+
+    Safe to call from synchronous API worker threads or async code. Never calls
+    WebSocket send methods directly from a worker thread and never blocks the caller.
+    Returns True only when the broadcast coroutine was successfully scheduled.
+    """
+    if not _validate_control_event(event):
+        return False
+
+    payload = dict(event)
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+
+    if running is not None and running is _main_loop:
+        coro = _send_control_event(payload)
+        try:
+            task = running.create_task(coro)
+        except RuntimeError:
+            coro.close()
+            return False
+        _control_ws_tasks.add(task)
+        task.add_done_callback(_control_ws_tasks.discard)
+        task.add_done_callback(_log_control_future)
+        return True
+
+    loop = _main_loop
+    if loop is None or loop.is_closed():
+        return False
+    coro = _send_control_event(payload)
+    try:
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+    except RuntimeError:
+        coro.close()
+        return False
+    future.add_done_callback(_log_control_future)
+    return True
+
+
+def _parse_control_watch_interval() -> float:
+    raw = os.getenv("AGENTWATCH_CONTROL_WATCH_INTERVAL_S")
+    if raw is None:
+        return 0.5
+    try:
+        val = float(raw)
+    except ValueError:
+        return 0.5
+    return max(0.05, min(60.0, val))
+
+
+_CONTROL_WATCH_INTERVAL_S = _parse_control_watch_interval()
+_CONTROL_WATCH_DEGRADED_INTERVAL_S = 5.0
+_CONTROL_WATCH_PAGE_SIZE = 100
+_CONTROL_WATCH_MAX_PAGES_PER_TICK = 10
+_CONTROL_MAX_PENDING_BROADCASTS = 500
+_CONTROL_MAX_EMITTED_OBS_IDS = 10_000
+_CONTROL_PENDING_SENTINEL_TTL_S = 2.0
+
+_control_sync_lock = threading.RLock()
+
+
+@dataclass(frozen=True)
+class _SentinelFingerprint:
+    active: bool
+    file_present: bool
+    latched: bool
+    check_failed: bool
+    channel: str
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class _PendingSentinel:
+    expected_active: bool
+    expected_channel: str
+    expires_at: float
+
+
+class _ControlWatcher:
+    """Serialized out-of-band sentinel & ledger watcher with shared retryable outbox."""
+
+    def __init__(self, lock: threading.RLock) -> None:
+        self.lock = lock
+        self.initialized = False
+        self.control_identity: int | None = None
+        self.last_obs_id: str | None = None
+        self.last_sentinel_fp: _SentinelFingerprint | None = None
+        self.pending_sentinel: _PendingSentinel | None = None
+        self.emitted_obs_ids: set[str] = set()
+        self.pending_broadcasts: deque[dict[str, Any]] = deque()
+        self.healthy = True
+        self.degraded_reason: str | None = None
+
+    def reset_state(self) -> None:
+        with self.lock:
+            self.initialized = False
+            self.control_identity = None
+            self.last_obs_id = None
+            self.last_sentinel_fp = None
+            self.pending_sentinel = None
+            self.emitted_obs_ids.clear()
+            self.pending_broadcasts.clear()
+            self.healthy = True
+            self.degraded_reason = None
+
+    def reset_idle_state(self) -> None:
+        """Reset cursor/dedup/outbox when 0 clients remain while preserving degraded health."""
+        with self.lock:
+            self.initialized = False
+            self.last_obs_id = None
+            self.last_sentinel_fp = None
+            self.pending_sentinel = None
+            self.emitted_obs_ids.clear()
+            self.pending_broadcasts.clear()
+
+    @staticmethod
+    def _observe_sentinel(control: Any) -> _SentinelFingerprint:
+        from panoptis.api.protect_control import _sanitize_local_kill_reason
+
+        sentinel, raw_reason = control._observe_local_kill()
+        kill_file = str(control.kill_switch.kill_file)
+        safe_reason = _sanitize_local_kill_reason(raw_reason, kill_file)
+        return _SentinelFingerprint(
+            active=bool(sentinel["active"]),
+            file_present=bool(sentinel["file_present"]),
+            latched=bool(sentinel["latched"]),
+            check_failed=bool(sentinel["check_failed"]),
+            channel=str(sentinel["channel"]),
+            reason=safe_reason,
+        )
+
+    def _enqueue_pending_locked(self, event: dict[str, Any]) -> None:
+        cap = max(1, _CONTROL_MAX_PENDING_BROADCASTS)
+        if len(self.pending_broadcasts) < cap:
+            self.pending_broadcasts.append(dict(event))
+            return
+        logger.warning("Control watcher pending broadcast outbox overflow; coalescing to resync")
+        resync = {
+            "event_type": "control.sentinel_changed",
+            "scope": "global",
+            "target": None,
+            "tenant_id": None,
+            "reason": "control event resync",
+            "at": datetime.now(UTC).isoformat(),
+        }
+        if (
+            self.pending_broadcasts
+            and self.pending_broadcasts[-1].get("event_type") == "control.sentinel_changed"
+            and self.pending_broadcasts[-1].get("reason") == "control event resync"
+        ):
+            self.pending_broadcasts[-1] = resync
+            return
+        while len(self.pending_broadcasts) >= cap:
+            self.pending_broadcasts.popleft()
+        self.pending_broadcasts.append(resync)
+
+    def _flush_pending_locked(self) -> bool:
+        while self.pending_broadcasts:
+            ev = self.pending_broadcasts[0]
+            if broadcast_control_event(ev):
+                self.pending_broadcasts.popleft()
+            else:
+                return False
+        return True
+
+    def _publish_locked(self, event: dict[str, Any]) -> bool:
+        if not _validate_control_event(event):
+            return False
+        if self.pending_broadcasts:
+            self._enqueue_pending_locked(event)
+            return True
+        if not broadcast_control_event(event):
+            self._enqueue_pending_locked(event)
+        return True
+
+    def publish_api_event(self, event: dict[str, Any]) -> bool:
+        """Serialized publication path for API-originated control mutations."""
+        from panoptis.api.protect_control import get_control
+
+        with self.lock:
+            if not self.initialized and not _has_control_ws_clients():
+                return True
+            self._flush_pending_locked()
+            if not self._publish_locked(event):
+                return False
+            obs_id = event.get("obs_id")
+            if self.initialized and isinstance(obs_id, str) and obs_id.strip():
+                if len(self.emitted_obs_ids) >= _CONTROL_MAX_EMITTED_OBS_IDS:
+                    logger.warning(
+                        "Control watcher dedup set reached cap (%d); resetting baseline",
+                        _CONTROL_MAX_EMITTED_OBS_IDS,
+                    )
+                    self.initialized = False
+                    self.emitted_obs_ids.clear()
+                else:
+                    self.emitted_obs_ids.add(obs_id)
+            if (
+                self.initialized
+                and event.get("scope") == "global"
+                and event.get("action") in ("trip", "reset")
+            ):
+                control = get_control()
+                if self.control_identity == id(control):
+                    self.last_sentinel_fp = self._observe_sentinel(control)
+                    self.pending_sentinel = None
+            return True
+
+    def _ensure_baseline_locked(self, control: Any) -> bool:
+        """Initialize baseline cursor & sentinel without replaying history.
+
+        Returns True when newly baselined (caller should skip draining on this tick).
+        """
+        from panoptis.protect.ledger import KIND_CONTROL
+
+        if self.initialized and self.control_identity == id(control):
+            return False
+        same_control = self.control_identity == id(control)
+        self.emitted_obs_ids.clear()
+        self.pending_sentinel = None
+        if not same_control:
+            self.healthy = True
+            self.degraded_reason = None
+        latest_id: str | None = None
+        if control.ledger is not None:
+            rows = control.ledger.query((KIND_CONTROL,), limit=1, newest_first=True)
+            if rows:
+                cand = rows[0].get("obs_id")
+                if isinstance(cand, str) and cand.strip():
+                    latest_id = cand
+        self.last_obs_id = latest_id
+        self.last_sentinel_fp = self._observe_sentinel(control)
+        self.control_identity = id(control)
+        self.initialized = True
+        return True
+
+    @staticmethod
+    def _record_to_event(rec: dict[str, Any], control: Any) -> dict[str, Any] | None:
+        from panoptis.api.protect_control import _sanitize_local_kill_reason
+
+        payload = rec.get("payload")
+        if not isinstance(payload, dict):
+            return None
+        action = payload.get("action")
+        scope = payload.get("scope")
+        target = payload.get("target")
+        tenant_id = payload.get("tenant_id")
+        actor = payload.get("actor")
+        kill_file = str(control.kill_switch.kill_file)
+        reason = _sanitize_local_kill_reason(payload.get("reason"), kill_file)
+        at = rec.get("observed_at") or datetime.now(UTC).isoformat()
+
+        if scope == "global" and action in ("trip", "reset"):
+            if tenant_id is not None:
+                return None
+            sentinel = control.sentinel_status()
+            return {
+                "event_type": "control.tripped" if action == "trip" else "control.reset",
+                "scope": "global",
+                "action": action,
+                "target": None,
+                "tenant_id": None,
+                "actor": actor,
+                "reason": reason,
+                "obs_id": rec.get("obs_id"),
+                "at": at,
+                "killed": action == "trip",
+                "sentinel_active": bool(sentinel["active"]),
+                "sentinel_channel": sentinel["channel"],
+            }
+        if scope in ("agent", "session") and action in ("suspend", "resume"):
+            if not isinstance(tenant_id, str) or not tenant_id.strip():
+                return None
+            if not isinstance(target, str) or not target.strip():
+                return None
+            return {
+                "event_type": "control.suspended" if action == "suspend" else "control.resumed",
+                "scope": scope,
+                "action": action,
+                "target": target,
+                "tenant_id": tenant_id,
+                "actor": actor,
+                "reason": reason,
+                "obs_id": rec.get("obs_id"),
+                "at": at,
+            }
+        return None
+
+    def flush_pending_locked(self) -> bool:
+        with self.lock:
+            return self._flush_pending_locked()
+
+    def drain_one_page_locked(self) -> tuple[bool, str | None]:
+        """Read, commit, and publish one ULID page under _control_sync_lock.
+
+        Returns ``(had_more_pages, last_global_action_seen)``.
+        """
+        from panoptis.api.protect_control import get_control
+        from panoptis.protect.ledger import KIND_CONTROL
+
+        with self.lock:
+            if not self._flush_pending_locked():
+                return False, None
+            control = get_control()
+            if self._ensure_baseline_locked(control):
+                return False, None
+            if control.ledger is None:
+                return False, None
+
+            batch = control.ledger.query(
+                (KIND_CONTROL,),
+                after=self.last_obs_id,
+                limit=_CONTROL_WATCH_PAGE_SIZE,
+                newest_first=False,
+            )
+            if not batch:
+                if not self.healthy:
+                    self.healthy = True
+                    self.degraded_reason = None
+                    logger.info("Control watcher recovered from degraded ledger state")
+                return False, None
+
+            candidate_cursor = self.last_obs_id
+            page_events: list[dict[str, Any]] = []
+            page_global_action: str | None = None
+            corrupt = False
+
+            for rec in batch:
+                obs_id = rec.get("obs_id")
+                if (
+                    not isinstance(obs_id, str)
+                    or not obs_id.strip()
+                    or (candidate_cursor is not None and obs_id <= candidate_cursor)
+                ):
+                    corrupt = True
+                    break
+
+                candidate_cursor = obs_id
+                if obs_id in self.emitted_obs_ids:
+                    p = rec.get("payload")
+                    if (
+                        isinstance(p, dict)
+                        and p.get("scope") == "global"
+                        and p.get("action") in ("trip", "reset")
+                    ):
+                        page_global_action = str(p["action"])
+                    continue
+
+                ev = self._record_to_event(rec, control)
+                if ev is None:
+                    logger.warning(
+                        "Control watcher skipped malformed control payload at obs_id=%s", obs_id
+                    )
+                    continue
+                page_events.append(ev)
+                if ev["scope"] == "global" and ev["action"] in ("trip", "reset"):
+                    page_global_action = str(ev["action"])
+
+            # Commit cursor for valid prefix and evict passed API dedup IDs.
+            self.last_obs_id = candidate_cursor
+            if self.last_obs_id is not None and self.emitted_obs_ids:
+                self.emitted_obs_ids = {
+                    oid for oid in self.emitted_obs_ids if oid > self.last_obs_id
+                }
+
+            for ev in page_events:
+                self._publish_locked(ev)
+
+            if corrupt:
+                if self.healthy:
+                    logger.error(
+                        "Control watcher fail-stopped: corrupt or non-monotonic control obs_id"
+                    )
+                self.healthy = False
+                self.degraded_reason = (
+                    "corrupt control observation id encountered; ledger watcher halted"
+                )
+                return False, page_global_action
+
+            if not self.healthy:
+                self.healthy = True
+                self.degraded_reason = None
+                logger.info("Control watcher recovered from degraded ledger state")
+
+            if self.pending_broadcasts:
+                return False, page_global_action
+            return len(batch) >= _CONTROL_WATCH_PAGE_SIZE, page_global_action
+
+    def reconcile_sentinel_locked(
+        self, saw_global_ledger_change: bool, last_global_action: str | None
+    ) -> None:
+        from panoptis.api.protect_control import get_control
+
+        with self.lock:
+            control = get_control()
+            if not self.initialized or self.control_identity != id(control):
+                return
+            current_fp = self._observe_sentinel(control)
+            now = time.monotonic()
+            if self.pending_sentinel is not None and now >= self.pending_sentinel.expires_at:
+                self.pending_sentinel = None
+
+            if saw_global_ledger_change:
+                expected_active = last_global_action == "trip"
+                if current_fp != self.last_sentinel_fp:
+                    if not current_fp.check_failed and current_fp.active == expected_active:
+                        self.last_sentinel_fp = current_fp
+                        self.pending_sentinel = None
+                        return
+                else:
+                    if last_global_action == "trip" and not current_fp.active:
+                        self.pending_sentinel = _PendingSentinel(
+                            expected_active=True,
+                            expected_channel="kill_file",
+                            expires_at=now + _CONTROL_PENDING_SENTINEL_TTL_S,
+                        )
+                    elif last_global_action == "reset" and current_fp.active:
+                        self.pending_sentinel = _PendingSentinel(
+                            expected_active=False,
+                            expected_channel="clear",
+                            expires_at=now + _CONTROL_PENDING_SENTINEL_TTL_S,
+                        )
+                    return
+
+            if current_fp == self.last_sentinel_fp:
+                return
+
+            if (
+                self.pending_sentinel is not None
+                and not current_fp.check_failed
+                and current_fp.active == self.pending_sentinel.expected_active
+                and current_fp.channel == self.pending_sentinel.expected_channel
+            ):
+                self.last_sentinel_fp = current_fp
+                self.pending_sentinel = None
+                return
+
+            self.last_sentinel_fp = current_fp
+            self.pending_sentinel = None
+            try:
+                killed = bool(control.snapshot().killed)
+            except Exception:
+                killed = False
+            self._publish_locked(
+                {
+                    "event_type": "control.sentinel_changed",
+                    "scope": "global",
+                    "target": None,
+                    "tenant_id": None,
+                    "reason": current_fp.reason,
+                    "at": datetime.now(UTC).isoformat(),
+                    "killed": killed,
+                    "sentinel_active": current_fp.active,
+                    "sentinel_channel": current_fp.channel,
+                }
+            )
+
+    def health_status(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                "healthy": self.healthy,
+                "degraded_reason": self.degraded_reason,
+                "pending_broadcasts": len(self.pending_broadcasts),
+                "initialized": self.initialized,
+            }
+
+    def public_health(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                "status": "ok" if self.healthy else "degraded",
+                "healthy": self.healthy,
+            }
+
+
+_control_watcher = _ControlWatcher(_control_sync_lock)
+
+
+def _has_control_ws_clients() -> bool:
+    with _control_ws_lock:
+        return bool(_control_ws_clients)
+
+
+async def _control_watcher_tick(*, force: bool = False) -> None:
+    """Run one sequential watcher iteration (used by background loop and tests)."""
+    if not force and not _has_control_ws_clients():
+        if _control_watcher.initialized:
+            _control_watcher.reset_idle_state()
+        return
+
+    flushed = await asyncio.to_thread(_control_watcher.flush_pending_locked)
+    if not flushed:
+        return
+
+    saw_global = False
+    last_global_action: str | None = None
+    for _ in range(_CONTROL_WATCH_MAX_PAGES_PER_TICK):
+        try:
+            had_more, page_global = await asyncio.to_thread(_control_watcher.drain_one_page_locked)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Control watcher ledger poll failed: %s", exc)
+            break
+        if page_global is not None:
+            saw_global = True
+            last_global_action = page_global
+        if not had_more:
+            break
+
+    try:
+        await asyncio.to_thread(
+            _control_watcher.reconcile_sentinel_locked, saw_global, last_global_action
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Control watcher sentinel reconciliation failed: %s", exc)
+
+
+async def _control_watcher_loop() -> None:
+    try:
+        while True:
+            await _control_watcher_tick()
+            delay = (
+                _CONTROL_WATCH_INTERVAL_S
+                if _control_watcher.health_status()["healthy"]
+                else _CONTROL_WATCH_DEGRADED_INTERVAL_S
+            )
+            await asyncio.sleep(delay)
+    except asyncio.CancelledError:
+        return
+
+
 _schema_validator = SchemaValidator()
 _usage_tracker = EntitlementUsageTracker()
 
@@ -1020,10 +1624,18 @@ async def lifespan(app: FastAPI):
     bus = get_event_bus()
     bus.subscribe_fn(_collector.ingest, handler_id="api.collector")
     bus.subscribe_fn(_after_publish, handler_id="api.post_publish")
+    global _main_loop
+    _main_loop = asyncio.get_running_loop()
     _seed_demo_data()
     heartbeat = asyncio.create_task(_loop_heartbeat(), name="api.loop-heartbeat")
+    control_watcher = asyncio.create_task(_control_watcher_loop(), name="api.control-watcher")
     logger.info("PANOPTIS API started")
     yield
+    control_watcher.cancel()
+    with suppress(asyncio.CancelledError):
+        await control_watcher
+    _control_watcher.reset_state()
+    _main_loop = None
     # publishers that do not await are still writing: closing the database now would drop them
     unfinished = await bus.drain(_SHUTDOWN_DRAIN_SECONDS)
     if unfinished:
@@ -1148,7 +1760,14 @@ app.include_router(_build_protect_router(_require_api_key_or_operator, _v3_tenan
 from panoptis.api.protect_control import build_router as _build_control_router  # noqa: E402
 
 app.include_router(
-    _build_control_router(_require_api_key_or_operator, _require_operator, _v3_tenant)
+    _build_control_router(
+        _require_api_key_or_operator,
+        _require_operator,
+        _v3_tenant,
+        on_change=_control_watcher.publish_api_event,
+        sync_lock=_control_sync_lock,
+        watcher_health=_control_watcher.health_status,
+    )
 )
 
 
@@ -1268,6 +1887,7 @@ async def health(request: Request) -> JSONResponse:
         "event_bus": get_event_bus().stats(),
         "safety": _safety_engine.stats(),
         "cost": _cost_tracker.stats(),
+        "control_watcher": _control_watcher.public_health(),
     }
     degraded = False
 
@@ -2158,9 +2778,19 @@ async def websocket_events(websocket: WebSocket) -> None:
         await websocket.close(code=4500, reason="Server misconfiguration")
         return
 
+    is_operator = False
+    ws_tenant: str | None = None
     if _CLOUD_MODE:
-        # tenant keys only; the legacy key is not a tenant credential
-        if _cloud_tenant_of(supplied_key) is None:
+        if _is_operator_key(supplied_key):
+            is_operator = True
+            # Cloud operator-only connections have no fabricated tenant identity.
+            if websocket.headers.get("x-tenant-id"):
+                await websocket.close(
+                    code=4003,
+                    reason="X-Tenant-ID is not permitted for operator-only connections",
+                )
+                return
+        elif _cloud_tenant_of(supplied_key) is None:
             logger.warning("WebSocket connection rejected: invalid or missing tenant key")
             await websocket.close(code=4001, reason="Unauthorized")
             return
@@ -2168,31 +2798,50 @@ async def websocket_events(websocket: WebSocket) -> None:
         logger.warning("WebSocket connection rejected: invalid or missing API key")
         await websocket.close(code=4001, reason="Unauthorized")
         return
-    try:
-        ws_tenant = _tenancy.resolve(
-            cloud_mode=_CLOUD_MODE,
-            api_key=supplied_key,
-            tenant_header=websocket.headers.get("x-tenant-id"),
-            tenant_keys=_tenant_keys(),
-            cloud_lookup=_cloud_tenant_of,
-        ).tenant_id
-    except _tenancy.TenancyError as exc:
-        await websocket.close(code=4003 if exc.status == 403 else 4001, reason=exc.detail[:120])
-        return
+
+    if not (_CLOUD_MODE and is_operator):
+        try:
+            ws_tenant = _tenancy.resolve(
+                cloud_mode=_CLOUD_MODE,
+                api_key=supplied_key,
+                tenant_header=websocket.headers.get("x-tenant-id"),
+                tenant_keys=_tenant_keys(),
+                cloud_lookup=_cloud_tenant_of,
+            ).tenant_id
+        except _tenancy.TenancyError as exc:
+            await websocket.close(code=4003 if exc.status == 403 else 4001, reason=exc.detail[:120])
+            return
+        if not _CLOUD_MODE and _API_KEY and supplied_key:
+            is_operator = hmac.compare_digest(
+                supplied_key.encode("utf-8"), _API_KEY.encode("utf-8")
+            )
     # Tenant-scoped deployments deliver only the connection's tenant's events.
     scoped = _CLOUD_MODE or bool(_tenant_keys())
 
     await websocket.accept()
+    global _main_loop
+    if _main_loop is None:
+        _main_loop = asyncio.get_running_loop()
     _ws_clients.append(websocket)
+    control_client = _ControlWSClient(
+        websocket=websocket,
+        tenant_id=ws_tenant,
+        scoped=scoped,
+        is_operator=is_operator,
+    )
+    with _control_ws_lock:
+        _control_ws_clients.append(control_client)
     bus = get_event_bus()
 
     async def forward(event: AgentEvent) -> None:
-        if scoped and _owner(event.metadata) != ws_tenant:
+        if scoped and (ws_tenant is None or _owner(event.metadata) != ws_tenant):
             return
-        try:
-            await websocket.send_json(_sanitize_event(event.model_dump_for_storage()))
-        except Exception:
-            logger.debug("WebSocket client send failed", exc_info=True)
+        payload = _sanitize_event(event.model_dump_for_storage())
+        async with control_client.send_lock:
+            try:
+                await websocket.send_json(payload)
+            except Exception:
+                logger.debug("WebSocket client send failed", exc_info=True)
 
     handler_id = bus.subscribe_fn(forward, handler_id=f"ws-{id(websocket)}")
     try:
@@ -2204,6 +2853,9 @@ async def websocket_events(websocket: WebSocket) -> None:
         bus.unsubscribe(handler_id)
         if websocket in _ws_clients:
             _ws_clients.remove(websocket)
+        with _control_ws_lock:
+            if control_client in _control_ws_clients:
+                _control_ws_clients.remove(control_client)
 
 
 # ─────────────────────────────────────────────
