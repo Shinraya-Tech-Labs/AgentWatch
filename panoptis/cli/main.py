@@ -354,47 +354,8 @@ def watch(
         "--dry-run",
         help="Preview what would happen without executing or writing to disk",
     ),
-    max_cost: float | None = typer.Option(
-        None,
-        "--max-cost",
-        help="Maximum session cost in USD before terminating the agent (claude only)",
-    ),
-    max_tokens: int | None = typer.Option(
-        None,
-        "--max-tokens",
-        help="Maximum cumulative tokens before terminating the agent (claude only)",
-    ),
 ) -> None:
     """[bold]Watch[/bold] an agent execution (Claude Code, ollama, antigravity) with full observability and safety."""
-    if max_tokens is not None and max_tokens <= 0:
-        console.print("[bold red]Error:[/bold red] --max-tokens must be a positive integer.")
-        raise typer.Exit(2)
-
-    if max_cost is not None:
-        import math
-
-        if math.isnan(max_cost) or math.isinf(max_cost) or max_cost <= 0:
-            console.print("[bold red]Error:[/bold red] --max-cost must be a positive number.")
-            raise typer.Exit(2)
-
-    if (max_cost is not None or max_tokens is not None) and agent != "claude":
-        console.print(
-            f"[bold red]Error:[/bold red] --max-cost and --max-tokens are only supported for "
-            f"--agent claude (agent '{agent}' does not emit token usage)."
-        )
-        raise typer.Exit(2)
-
-    if max_cost is not None:
-        from panoptis.cost.comparator import DEFAULT_PRICING
-
-        if model not in DEFAULT_PRICING:
-            supported = ", ".join(sorted(DEFAULT_PRICING))
-            console.print(
-                f"[bold red]Error:[/bold red] --max-cost requires known model pricing, "
-                f"but '{model}' is not in DEFAULT_PRICING. Supported models: {supported}"
-            )
-            raise typer.Exit(2)
-
     if not prompt:
         import sys
 
@@ -407,11 +368,6 @@ def watch(
             return
 
     if dry_run:
-        ceiling_lines = ""
-        if max_tokens is not None:
-            ceiling_lines += f"\n[dim]Max Tokens:[/dim] {max_tokens:,}"
-        if max_cost is not None:
-            ceiling_lines += f"\n[dim]Max Cost:[/dim]   ${max_cost:.4f} USD"
         console.print(
             Panel(
                 "[bold yellow]DRY-RUN MODE[/bold yellow] — No agent will be run. "
@@ -421,8 +377,7 @@ def watch(
                 f"[dim]Model:[/dim]   {model}\n"
                 f"[dim]Turns:[/dim]   {max_turns}\n"
                 f"[dim]Policy:[/dim]  {'DISABLED ⚠️' if no_safety else policy}\n"
-                f"[dim]Safety:[/dim]  {'off' if no_safety else 'on'}"
-                f"{ceiling_lines}",
+                f"[dim]Safety:[/dim]  {'off' if no_safety else 'on'}",
                 border_style="yellow",
                 title="PANOPTIS watch --dry-run",
             )
@@ -437,7 +392,7 @@ def watch(
         console.print("\n[yellow]Dry-run complete. Nothing was executed or written.[/yellow]")
         raise typer.Exit(0)
 
-    async def _run() -> bool:
+    async def _run() -> None:
         from panoptis.adapters.claude_code import ClaudeCodeAdapter
         from panoptis.core.safety import (
             DEFAULT_POLICY,
@@ -512,7 +467,7 @@ def watch(
 
         if agent not in agent_map:
             print(f"Unsupported agent: {agent}. Choose from {list(agent_map.keys())}")
-            return False
+            return
 
         adapter_cls, cmd_override = agent_map[agent]
 
@@ -521,7 +476,7 @@ def watch(
         else:
             adapter = adapter_cls(agent_cmd=cmd_override, safety_engine=safety)
 
-        from panoptis.core.event_bus import EventFilter, get_event_bus
+        from panoptis.core.event_bus import get_event_bus
 
         bus = get_event_bus()
 
@@ -530,25 +485,6 @@ def watch(
 
         bus.subscribe_fn(on_event, handler_id="cli.watch.live")
 
-        enforcer = None
-        if max_cost is not None or max_tokens is not None:
-            from panoptis.cost.ceiling import CostCeilingEnforcer
-
-            enforcer = CostCeilingEnforcer(
-                session_id=adapter.session_id,
-                max_tokens=max_tokens,
-                max_cost_usd=max_cost,
-                model=model,
-                event_bus=bus,
-                emit_event=adapter.emit_event,
-                on_exceeded=lambda _breach: adapter.request_stop("cost_limit_exceeded"),
-            )
-            bus.subscribe_fn(
-                enforcer.on_event,
-                handler_id="cli.watch.cost_ceiling",
-                event_filter=EventFilter(session_ids={adapter.session_id}),
-            )
-
         try:
             if isinstance(adapter, ClaudeCodeAdapter):
                 session = await adapter.run(prompt, model=model, max_turns=max_turns)
@@ -556,8 +492,6 @@ def watch(
                 session = await adapter.run(prompt)
         finally:
             bus.unsubscribe("cli.watch.live")
-            if enforcer is not None:
-                bus.unsubscribe("cli.watch.cost_ceiling")
 
         _print_session_summary(session, adapter.events)
 
@@ -569,11 +503,7 @@ def watch(
             saved_path = re.save_to_file(rs, output)
             console.print(f"\n[green]Session saved to {saved_path}[/green]")
 
-        return bool(enforcer is not None and enforcer.triggered)
-
-    exceeded = asyncio.run(_run())
-    if exceeded:
-        raise typer.Exit(1)
+    asyncio.run(_run())
 
 
 # Register watch directly on the root app
@@ -2306,7 +2236,6 @@ def _print_live_event(event) -> None:
         EventType.TOOL_ERROR: "[red][!][/red]",
         EventType.SAFETY_BLOCK: "[bold red][x][/bold red]",
         EventType.SAFETY_CHECK: "[yellow][*][/yellow]",
-        EventType.COST_LIMIT_EXCEEDED: "[bold red][!][/bold red]",
         EventType.PLANNER_OUTPUT: "[magenta][~][/magenta]",
         EventType.AGENT_START: "[green][>][/green]",
         EventType.AGENT_END: "[dim][<][/dim]",
@@ -2343,12 +2272,6 @@ def _print_live_event(event) -> None:
 
     elif event.event_type == EventType.SAFETY_BLOCK:
         console.print(f"[dim]{ts}[/dim] {icon} [bold red]SAFETY BLOCK[/bold red]")
-        if event.safety and event.safety.reasons:
-            for r in event.safety.reasons[:2]:
-                console.print(f"         [red]→ {r}[/red]")
-
-    elif event.event_type == EventType.COST_LIMIT_EXCEEDED:
-        console.print(f"[dim]{ts}[/dim] {icon} [bold red]CRITICAL: COST_LIMIT_EXCEEDED[/bold red]")
         if event.safety and event.safety.reasons:
             for r in event.safety.reasons[:2]:
                 console.print(f"         [red]→ {r}[/red]")

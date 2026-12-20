@@ -818,8 +818,6 @@ command: panoptis session watch
     short_help: 
     param agent kind=TyperOption type=str required=False default='claude' flags=--agent,-a help='Agent to use: claude|ollama|opencode|antigravity'
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would happen without executing or writing to disk'
-    param max_cost kind=TyperOption type=float required=False default=None flags=--max-cost help='Maximum session cost in USD before terminating the agent (claude only)'
-    param max_tokens kind=TyperOption type=int required=False default=None flags=--max-tokens help='Maximum cumulative tokens before terminating the agent (claude only)'
     param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help=''
     param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help=''
     param no_safety kind=TyperOption type=boolean required=False default=False flags=--no-safety help='Disable safety checks (dangerous)'
@@ -885,8 +883,6 @@ command: panoptis watch
     short_help: 
     param agent kind=TyperOption type=str required=False default='claude' flags=--agent,-a help='Agent to use: claude|ollama|opencode|antigravity'
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would happen without executing or writing to disk'
-    param max_cost kind=TyperOption type=float required=False default=None flags=--max-cost help='Maximum session cost in USD before terminating the agent (claude only)'
-    param max_tokens kind=TyperOption type=int required=False default=None flags=--max-tokens help='Maximum cumulative tokens before terminating the agent (claude only)'
     param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help=''
     param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help=''
     param no_safety kind=TyperOption type=boolean required=False default=False flags=--no-safety help='Disable safety checks (dangerous)'

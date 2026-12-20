@@ -37,7 +37,7 @@ Reachable only from tests: library code that no CLI command, API route, worker o
 | internal / re-export | support code of a runtime module | 2 | 69 |
 | legacy (superseded) | kept for compatibility; the enforcing replacement is named | 7 | 806 |
 | deprecated shim | old import path, warns | 2 | 29 |
-| experimental | tested, **not part of the supported surface**, no runtime entry point; candidates to wire or retire per [v3/MIGRATION_MAP.md](v3/MIGRATION_MAP.md) | 69 | 8,605 |
+| experimental | tested, **not part of the supported surface**, no runtime entry point; candidates to wire or retire per [v3/MIGRATION_MAP.md](v3/MIGRATION_MAP.md) | 70 | 8,685 |
 
 **Removed in TO-034:**
 
@@ -62,6 +62,7 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 | `panoptis.core.risk` | 101 | 1 | experimental | risk-score helpers; enforcement uses `protect.threats` |
 | `panoptis.cost.anomaly` | 74 | 1 | experimental | cost analytics and routing; no runtime entry point |
 | `panoptis.cost.caching` | 13 | 1 | deprecated shim | alias of `cost.semantic_cache`; warns on import (MIGRATION_MAP: deprecate) |
+| `panoptis.cost.comparator` | 80 | 2 | experimental | cost analytics and routing; no runtime entry point |
 | `panoptis.cost.complexity_router` | 213 | 1 | experimental | cost analytics and routing; no runtime entry point |
 | `panoptis.cost.governance` | 189 | 2 | experimental | cost analytics and routing; no runtime entry point |
 | `panoptis.cost.predictor` | 97 | 1 | experimental | cost analytics and routing; no runtime entry point |
