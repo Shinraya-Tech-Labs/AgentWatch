@@ -195,7 +195,7 @@ def _detect_format(path: Path) -> str:
 @_guard
 def runs(
     store: str | None = STORE_OPTION,
-    limit: int = typer.Option(20, "--limit", help="Maximum number of runs to list."),
+    limit: int = typer.Option(20, "--limit"),
     as_json: bool = JSON_OPTION,
 ) -> None:
     """List reconstructed [bold]runs[/bold]."""
@@ -295,9 +295,7 @@ def inspect(
 @_guard
 def events(
     run: str = typer.Argument("latest"),
-    kind: str | None = typer.Option(
-        None, "--kind", help="Filter events by kind (case-insensitive)."
-    ),
+    kind: str | None = typer.Option(None, "--kind"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -443,9 +441,7 @@ def provenance(
         ...,
         help="artifact label (e.g. report.md), artifact:<content id>, inst:<instance>, or event id",
     ),
-    run: str | None = typer.Option(
-        None, "--run", help="Restrict lookup to a specific run id or prefix."
-    ),
+    run: str | None = typer.Option(None, "--run"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -477,9 +473,7 @@ def provenance(
 @_guard
 def dependents(
     node: str = typer.Argument(...),
-    run: str | None = typer.Option(
-        None, "--run", help="Restrict lookup to a specific run id or prefix."
-    ),
+    run: str | None = typer.Option(None, "--run"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -773,11 +767,7 @@ def branch(
     level: str = typer.Option(
         "L3", "--level", help="L2 (mock everything) | L3 (changed inputs run live)"
     ),
-    execute: bool = typer.Option(
-        True,
-        "--execute/--no-execute",
-        help="execute the branch immediately (pass --no-execute to only create it)",
-    ),
+    execute: bool = typer.Option(True, "--execute/--no-execute"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -832,13 +822,9 @@ def branches(
 @_guard
 def counterfactual(
     run: str = typer.Argument(...),
-    at: str = typer.Option(..., "--at", help="event id/prefix of an instrumented call"),
+    at: str = typer.Option(..., "--at"),
     alternative: str = typer.Option(..., "--alternative", help="JSON value"),
-    execute: bool = typer.Option(
-        True,
-        "--execute/--estimate-only",
-        help="re-execute as a branch when possible, or estimate from history only",
-    ),
+    execute: bool = typer.Option(True, "--execute/--estimate-only"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -858,7 +844,7 @@ def counterfactual(
 @_guard
 def states(
     runs_: list[str] = typer.Argument(None, metavar="RUNS", help="runs (default: all)"),
-    window: int = typer.Option(4, "--window", help="Number of events per behavioural window."),
+    window: int = typer.Option(4, "--window"),
     store: str | None = STORE_OPTION,
     as_json: bool = JSON_OPTION,
 ) -> None:
@@ -882,11 +868,7 @@ def states(
 @_guard
 def forecast(
     run: str = typer.Argument("latest"),
-    evaluate_only: bool = typer.Option(
-        False,
-        "--evaluate",
-        help="Evaluate forecast calibration across historical runs instead of forecasting one run.",
-    ),
+    evaluate_only: bool = typer.Option(False, "--evaluate"),
     store: str | None = STORE_OPTION,
 ) -> None:
     """EXPERIMENTAL outcome forecast for a (partial) run, with calibration evidence."""
@@ -1186,10 +1168,7 @@ def evidence_show(obs_id: str = typer.Argument(...), store: str | None = STORE_O
 
 @_guard
 def reprocess(
-    store: str | None = STORE_OPTION,
-    tenant: str = typer.Option(
-        "default", "--tenant", help="Tenant ID whose evidence should be reprocessed."
-    ),
+    store: str | None = STORE_OPTION, tenant: str = typer.Option("default", "--tenant")
 ) -> None:
     """Rebuild the current interpretation from raw evidence (evidence is never modified)."""
     from panoptis.runtime.engine import Engine
