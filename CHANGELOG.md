@@ -10,9 +10,6 @@ file and uses it as the GitHub Release body, so keep each version's notes here.
 
 ## [Unreleased]
 
-### Added
-- `panoptis export <RUN>` writes a recorded run as a Markdown incident brief (default) or as JSONL evidence envelopes with `--format jsonl`. Output goes to stdout, or to a file with `--output`.
-
 ## [0.4.3] - 2026-11-12
 
 ### Security
