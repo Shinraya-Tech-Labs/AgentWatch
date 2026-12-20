@@ -37,6 +37,7 @@ nav:
       - Getting Started (project): getting-started.md
       - Extended Getting Started: getting_started_extended.md
       - Developer Setup: developer_setup.md
+      - Environment Variables: ENVIRONMENT.md
       - Architecture: architecture.md
       - Detailed Architecture: architecture_detailed.md
       - API Reference: API-reference.md
