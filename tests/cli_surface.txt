@@ -10,7 +10,7 @@ command: panoptis branch
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
     param at kind=TyperOption type=str required=True default=None flags=--at help='event id/prefix of an instrumented call'
-    param execute kind=TyperOption type=boolean required=False default=True flags=--execute help='execute the branch immediately (pass --no-execute to only create it)'
+    param execute kind=TyperOption type=boolean required=False default=True flags=--execute help=''
     param level kind=TyperOption type=str required=False default='L3' flags=--level help='L2 (mock everything) | L3 (changed inputs run live)'
     param run kind=TyperArgument type=str required=True default=None flags=run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
@@ -50,7 +50,7 @@ command: panoptis compliance export-csv
     help: Export compliance audit log as CSV from the running API server.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param include_allowed kind=TyperOption type=boolean required=False default=False flags=--include-allowed help='Include allowed actions (denials only by default)'
     param output kind=TyperOption type=path required=False default='compliance-audit.csv' flags=--output,-o help='Output CSV file path'
 
@@ -75,7 +75,7 @@ grouped by [b]--group-by[/b].
 [dim]python -m panoptis.cli.main cost report --days 30 --group-by framework[/dim]
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Emit JSON instead of a table.'
     param days kind=TyperOption type=int required=False default=30 flags=--days help='Reporting window in days (must be >= 1).'
     param group_by kind=TyperOption type=str required=False default='framework' flags=--group-by help='Group by: framework, agent, or status.'
@@ -85,8 +85,8 @@ command: panoptis counterfactual
     short_help: 
     param alternative kind=TyperOption type=str required=True default=None flags=--alternative help='JSON value'
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
-    param at kind=TyperOption type=str required=True default=None flags=--at help='event id/prefix of an instrumented call'
-    param execute kind=TyperOption type=boolean required=False default=True flags=--execute help='re-execute as a branch when possible, or estimate from history only'
+    param at kind=TyperOption type=str required=True default=None flags=--at help=''
+    param execute kind=TyperOption type=boolean required=False default=True flags=--execute help=''
     param run kind=TyperArgument type=str required=True default=None flags=run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
@@ -114,16 +114,16 @@ to watch the calls arrive on the demo dashboard and approve the held one.
 command: panoptis demo offline
     help: The same attack with a scripted agent: no model, key or network (fallback).
     short_help: 
-    param api kind=TyperOption type=str required=False default='http://127.0.0.1:8001' flags=--api help='Where `panoptis demo` serves, for the links.'
-    param approval_timeout kind=TyperOption type=float required=False default=300.0 flags=--approval-timeout help='Seconds a held call waits for a person.'
-    param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Print the outcome as JSON.'
+    param api kind=TyperOption type=str required=False default='http://127.0.0.1:8001' flags=--api help=''
+    param approval_timeout kind=TyperOption type=float required=False default=300.0 flags=--approval-timeout help=''
+    param as_json kind=TyperOption type=boolean required=False default=False flags=--json help=''
 
 command: panoptis dependents
     help: Which later events and outputs depend on this node?
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
     param node kind=TyperArgument type=str required=True default=None flags=node help=''
-    param run kind=TyperOption type=str required=False default=None flags=--run help='Restrict lookup to a specific run id or prefix.'
+    param run kind=TyperOption type=str required=False default=None flags=--run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
 command: panoptis doctor
@@ -169,7 +169,7 @@ command: panoptis events
     help: List a run's normalized [bold]events[/bold].
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
-    param kind kind=TyperOption type=str required=False default=None flags=--kind help='Filter events by kind (case-insensitive).'
+    param kind kind=TyperOption type=str required=False default=None flags=--kind help=''
     param run kind=TyperArgument type=str required=False default='latest' flags=run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
@@ -248,7 +248,7 @@ command: panoptis export
 command: panoptis forecast
     help: EXPERIMENTAL outcome forecast for a (partial) run, with calibration evidence.
     short_help: 
-    param evaluate_only kind=TyperOption type=boolean required=False default=False flags=--evaluate help='Evaluate forecast calibration across historical runs instead of forecasting one run.'
+    param evaluate_only kind=TyperOption type=boolean required=False default=False flags=--evaluate help=''
     param run kind=TyperArgument type=str required=False default='latest' flags=run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
@@ -295,7 +295,7 @@ command: panoptis legacy compare
     help: [bold]Compare[/bold] confidence and quality metrics across two sessions.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param session_id_1 kind=TyperArgument type=str required=True default=None flags=session_id_1 help='ID of the first session to compare'
     param session_id_2 kind=TyperArgument type=str required=True default=None flags=session_id_2 help='ID of the second session to compare'
 
@@ -373,7 +373,7 @@ command: panoptis protect check
 [dim]python -m panoptis.cli.main safety check "rm -rf /var/log"[/dim]
     short_help: 
     param command kind=TyperArgument type=str required=True default=None flags=command help='Command to risk-score'
-    param verbose kind=TyperOption type=boolean required=False default=False flags=--verbose,-v help='Verbose output (accepted for compatibility; full report is always shown)'
+    param verbose kind=TyperOption type=boolean required=False default=False flags=--verbose,-v help=''
 
 command: panoptis protect claude-hook
     help: Enforce on Claude Code: install the PreToolUse/PostToolUse hook.
@@ -409,7 +409,7 @@ command: panoptis protect compliance export-csv
     help: Export compliance audit log as CSV from the running API server.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param include_allowed kind=TyperOption type=boolean required=False default=False flags=--include-allowed help='Include allowed actions (denials only by default)'
     param output kind=TyperOption type=path required=False default='compliance-audit.csv' flags=--output,-o help='Output CSV file path'
 
@@ -667,7 +667,7 @@ command: panoptis provenance
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
     param node kind=TyperArgument type=str required=True default=None flags=node help='artifact label (e.g. report.md), artifact:<content id>, inst:<instance>, or event id'
-    param run kind=TyperOption type=str required=False default=None flags=--run help='Restrict lookup to a specific run id or prefix.'
+    param run kind=TyperOption type=str required=False default=None flags=--run help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
 command: panoptis query
@@ -690,13 +690,13 @@ command: panoptis reprocess
     help: Rebuild the current interpretation from raw evidence (evidence is never modified).
     short_help: 
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID whose evidence should be reprocessed.'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
 
 command: panoptis runs
     help: List reconstructed [bold]runs[/bold].
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit help='Maximum number of runs to list.'
+    param limit kind=TyperOption type=int required=False default=20 flags=--limit help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
 command: panoptis safety
@@ -710,7 +710,7 @@ command: panoptis safety check
 [dim]python -m panoptis.cli.main safety check "rm -rf /var/log"[/dim]
     short_help: 
     param command kind=TyperArgument type=str required=True default=None flags=command help='Command to risk-score'
-    param verbose kind=TyperOption type=boolean required=False default=False flags=--verbose,-v help='Verbose output (accepted for compatibility; full report is always shown)'
+    param verbose kind=TyperOption type=boolean required=False default=False flags=--verbose,-v help=''
 
 command: panoptis safety config
     help: Manage the local safety policy file.
@@ -743,22 +743,22 @@ command: panoptis server start
     help: [bold]Start[/bold] the PANOPTIS API server.
     short_help: 
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would happen without starting the server'
-    param host kind=TyperOption type=str required=False default='127.0.0.1' flags=--host help='Host interface to bind the API server to'
-    param port kind=TyperOption type=int required=False default=8000 flags=--port help='Port to bind the API server to'
-    param reload kind=TyperOption type=boolean required=False default=False flags=--reload help='Enable auto-reload on source file changes'
+    param host kind=TyperOption type=str required=False default='127.0.0.1' flags=--host help=''
+    param port kind=TyperOption type=int required=False default=8000 flags=--port help=''
+    param reload kind=TyperOption type=boolean required=False default=False flags=--reload help=''
 
 command: panoptis server status
     help: [bold]Show[/bold] a real-time live dashboard of PANOPTIS runtime status.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param refresh_rate kind=TyperOption type=float range required=False default=1.0 flags=--refresh help='Refresh rate in seconds (must be >= 0.1)'
 
 command: panoptis server top
     help: [bold]Live Process Monitor[/bold] showing executing agent loops, active tools, and token burn rate.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param cooldown kind=TyperOption type=int range required=False default=60 flags=--cooldown help='Seconds the circuit breaker stays OPEN before probing recovery (0 = manual resume only)'
     param max_failures kind=TyperOption type=int range required=False default=3 flags=--max-failures help='Consecutive failures that trip the circuit breaker'
     param refresh_rate kind=TyperOption type=float range required=False default=1.0 flags=--refresh help='Refresh rate in seconds'
@@ -771,7 +771,7 @@ command: panoptis session export
     help: [bold]Export[/bold] a session replay to a portable JSON, Markdown, JSONL or CSV file.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param format kind=TyperOption type=choice required=False default=<ExportFormat.json: 'json'> flags=--format help='Export format: json, md, jsonl or csv'
     param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Custom output file path'
     param session_id kind=TyperArgument type=str required=True default=None flags=session_id help='ID of the session to export'
@@ -780,7 +780,7 @@ command: panoptis session export-csv
     help: [bold]Export-csv[/bold] a session replay to a CSV file.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param out kind=TyperOption type=str required=False default='report.csv' flags=--out help='Custom output file path'
     param session_id kind=TyperArgument type=str required=True default=None flags=session_id help='ID of the session to export'
 
@@ -788,15 +788,15 @@ command: panoptis session list
     help: [bold]List[/bold] recent agent sessions from the PANOPTIS API.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
-    param framework kind=TyperOption type=str required=False default=None flags=--framework help='Filter sessions by agent framework'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit,-n help='Maximum number of sessions to return'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
+    param framework kind=TyperOption type=str required=False default=None flags=--framework help=''
+    param limit kind=TyperOption type=int required=False default=20 flags=--limit,-n help=''
 
 command: panoptis session prune
     help: [bold]Prune[/bold] old sessions, traces, and checkpoints to free up disk space.
     short_help: 
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
-    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
+    param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help=''
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would be deleted without taking action'
     param older_than kind=TyperOption type=str required=True default=None flags=--older-than help='Age of sessions to prune (e.g. 30d, 12h)'
 
@@ -828,8 +828,8 @@ command: panoptis session watch
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would happen without executing or writing to disk'
     param max_cost kind=TyperOption type=float required=False default=None flags=--max-cost help='Maximum session cost in USD before terminating the agent (claude only)'
     param max_tokens kind=TyperOption type=int required=False default=None flags=--max-tokens help='Maximum cumulative tokens before terminating the agent (claude only)'
-    param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help='Maximum number of agent turns before stopping'
-    param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help='LLM model name to use with the agent'
+    param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help=''
+    param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help=''
     param no_safety kind=TyperOption type=boolean required=False default=False flags=--no-safety help='Disable safety checks (dangerous)'
     param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Save session to file'
     param policy kind=TyperOption type=str required=False default='default' flags=--policy help='Safety policy: default|strict|permissive'
@@ -856,7 +856,7 @@ command: panoptis states
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
     param runs_ kind=TyperArgument type=str required=False default=None flags=runs_ help='runs (default: all)'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param window kind=TyperOption type=int required=False default=4 flags=--window help='Number of events per behavioural window.'
+    param window kind=TyperOption type=int required=False default=4 flags=--window help=''
 
 command: panoptis status
     help: v3 store status, interpretation and capability maturity.
@@ -895,8 +895,8 @@ command: panoptis watch
     param dry_run kind=TyperOption type=boolean required=False default=False flags=--dry-run help='Preview what would happen without executing or writing to disk'
     param max_cost kind=TyperOption type=float required=False default=None flags=--max-cost help='Maximum session cost in USD before terminating the agent (claude only)'
     param max_tokens kind=TyperOption type=int required=False default=None flags=--max-tokens help='Maximum cumulative tokens before terminating the agent (claude only)'
-    param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help='Maximum number of agent turns before stopping'
-    param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help='LLM model name to use with the agent'
+    param max_turns kind=TyperOption type=int required=False default=50 flags=--max-turns help=''
+    param model kind=TyperOption type=str required=False default='claude-opus-4-5' flags=--model,-m help=''
     param no_safety kind=TyperOption type=boolean required=False default=False flags=--no-safety help='Disable safety checks (dangerous)'
     param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Save session to file'
     param policy kind=TyperOption type=str required=False default='default' flags=--policy help='Safety policy: default|strict|permissive'
