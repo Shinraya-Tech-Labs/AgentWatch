@@ -6,9 +6,8 @@ per-event latency, bounded memory retention, and out-of-order ingestion resilien
 
 from __future__ import annotations
 
-import heapq
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -128,9 +127,7 @@ class StreamingContractEvaluator:
         # Fast lookup indices for bounded memory and O(1) matching
         self._events: dict[str, ComputationalEvent] = {}
         self._events_by_op_join: dict[tuple[str, Any], list[ComputationalEvent]] = defaultdict(list)
-        # Min-heap of (event_start_time, ingest_seq, event_id) for out-of-order eviction
-        self._events_timeline: list[tuple[datetime, int, str]] = []
-        self._ingest_seq: int = 0
+        self._events_timeline: deque[tuple[datetime, str]] = deque()
 
         self._pending: dict[str, PendingObligation] = {}
         self._pending_by_req_join: dict[tuple[str, Any], list[str]] = defaultdict(list)
@@ -175,7 +172,6 @@ class StreamingContractEvaluator:
         self._events.clear()
         self._events_by_op_join.clear()
         self._events_timeline.clear()
-        self._ingest_seq = 0
         self._pending.clear()
         self._pending_by_req_join.clear()
         self._target_deltas.clear()
@@ -209,8 +205,7 @@ class StreamingContractEvaluator:
         # 4. Store event in fast lookup indices
         self._events[eid] = event
         if t_start is not None:
-            self._ingest_seq += 1
-            heapq.heappush(self._events_timeline, (t_start, self._ingest_seq, eid))
+            self._events_timeline.append((t_start, eid))
 
         attrs = event.attributes
         self._events_by_op_join[(event.operation, None)].append(event)
@@ -625,9 +620,9 @@ class StreamingContractEvaluator:
 
         horizon = self._watermark - self.max_window
         while self._events_timeline:
-            t_evt, _, eid = self._events_timeline[0]
+            t_evt, eid = self._events_timeline[0]
             if t_evt < horizon:
-                heapq.heappop(self._events_timeline)
+                self._events_timeline.popleft()
                 evt = self._events.pop(eid, None)
                 if evt:
                     op = evt.operation
