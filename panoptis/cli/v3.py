@@ -1176,110 +1176,6 @@ def reprocess(
     _out(Engine(store).process(tenant, force=True))
 
 
-EXPORT_FORMATS = ("markdown", "jsonl")
-
-
-def _md_cell(value: Any) -> str:
-    """Make a value safe for a single Markdown table cell."""
-    text = "-" if value in (None, "") else str(value)
-    return text.replace("|", "\\|").replace("\n", " ")
-
-
-def _incident_brief(summary: dict[str, Any]) -> str:
-    """Render a run summary as a Markdown incident brief."""
-    run = summary["run"]
-    events = summary["events"]
-    models = ", ".join(sorted(summary["models"])) or "-"
-    duration = run.get("duration_ms")
-    lines = [
-        f"# Incident brief: run {_short(run['run_id'])}",
-        "",
-        "## Run metadata",
-        "",
-        "| Field | Value |",
-        "| --- | --- |",
-        f"| Run ID | {_md_cell(run['run_id'])} |",
-        f"| Name | {_md_cell(run.get('name'))} |",
-        f"| Status | {_md_cell(run.get('status'))} |",
-        f"| Started | {_md_cell(run.get('started_at'))} |",
-        f"| Duration | {f'{duration:.1f} ms' if duration is not None else '-'} |",
-        f"| Model(s) | {_md_cell(models)} |",
-        f"| Total steps | {len(events)} |",
-        "",
-        "## Timeline",
-        "",
-    ]
-    if events:
-        lines += [
-            "| # | Start | Kind | Operation | Actor | Status | ms |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
-        ]
-        for i, e in enumerate(events, 1):
-            ms = e["time"].get("duration_ms")
-            lines.append(
-                f"| {i} | {_md_cell((e['time']['start'] or '')[11:23])} | {_md_cell(e['kind'])} "
-                f"| {_md_cell(e['operation'])} | {_md_cell(e.get('actor'))} "
-                f"| {_md_cell(e['status'])} | {f'{ms:.1f}' if ms is not None else '-'} |"
-            )
-    else:
-        lines.append("No events were recorded for this run.")
-    lines += ["", "## Failures and divergences", ""]
-    if summary["failures"]:
-        for f in summary["failures"]:
-            message = (f.get("error") or {}).get("message") or "no error message recorded"
-            lines.append(f"- `{_short(f['event_id'])}` {f['label']}: {message}")
-    else:
-        lines.append("No failed or timed-out events.")
-    if summary["missing_facts"]:
-        lines += ["", "## Missing facts", ""]
-        lines += [f"- {fact}: {n} event(s)" for fact, n in sorted(summary["missing_facts"].items())]
-    return "\n".join(lines) + "\n"
-
-
-def _evidence_jsonl(ws: Any, events: list[dict[str, Any]]) -> str:
-    """One canonical evidence envelope per line, in the order the events cite them."""
-    seen: set[str] = set()
-    lines: list[str] = []
-    for e in events:
-        for obs_id in e["derived_from"]:
-            if obs_id in seen:
-                continue
-            seen.add(obs_id)
-            obs = ws.store.get_observation(obs_id, tenant_id=ws.tenant_id)
-            if obs:
-                lines.append(json.dumps(obs.to_dict(), default=str, sort_keys=True))
-    return "".join(line + "\n" for line in lines)
-
-
-@_guard
-def export(
-    run: str = typer.Argument("latest", help="run id/prefix, name, 'latest' or 'latest~N'"),
-    fmt: str = typer.Option(
-        "markdown", "--format", help="markdown (incident brief) | jsonl (evidence envelopes)"
-    ),
-    output: Path | None = typer.Option(
-        None, "--output", "-o", help="Write here instead of stdout."
-    ),
-    store: str | None = STORE_OPTION,
-) -> None:
-    """[bold]Export[/bold] a run as a Markdown incident brief or JSONL evidence envelopes."""
-    if fmt not in EXPORT_FORMATS:
-        _fail(f"unknown format {fmt!r}; choose one of: {', '.join(EXPORT_FORMATS)}")
-    from panoptis.compare.runs import summarize
-
-    ws = _ws(store)
-    summary = summarize(ws, run)
-    if fmt == "jsonl":
-        text = _evidence_jsonl(ws, summary["events"])
-    else:
-        text = _incident_brief(summary)
-    if output is None:
-        sys.stdout.write(text)
-        return
-    output.write_text(text, encoding="utf-8")
-    console.print(f"exported run {_short(summary['run']['run_id'])} to {output} ({fmt})")
-
-
 V3_COMMANDS = [
     observe,
     ingest,
@@ -1287,7 +1183,6 @@ V3_COMMANDS = [
     inspect,
     events,
     show,
-    export,
     graph,
     provenance,
     dependents,
