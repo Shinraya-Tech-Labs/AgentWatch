@@ -16,6 +16,7 @@ from panoptis.orchestration.swarm_livelock import (
     SwarmLivelockDetector,
     semantic_progress_delta,
 )
+from panoptis.protect import ProtectionConfig, ProtectionPipeline, ToolAction, Verdict
 
 
 class TestSwarmLivelockDetector(unittest.TestCase):
@@ -114,6 +115,36 @@ class TestSwarmLivelockDetector(unittest.TestCase):
             self.assertTrue(engine.last_livelock_report.detected)
 
         asyncio.run(exercise())
+
+    def test_protection_pipeline_maps_detected_handoff_to_hitl_finding(self) -> None:
+        pipeline = ProtectionPipeline(
+            config=ProtectionConfig(enable_swarm_livelock=True, swarm_livelock_repeat_threshold=2)
+        )
+        payload = "Review the dependency constraints and return the same implementation decision."
+        findings = []
+        for _ in range(2):
+            for source, target in (
+                ("coder", "reviewer"),
+                ("reviewer", "architect"),
+                ("architect", "coder"),
+            ):
+                action = ToolAction(
+                    agent_id=source,
+                    session_id="swarm-session",
+                    tool="delegate_task",
+                    arguments={"to_agent": target, "task_description": payload},
+                    objective=payload,
+                )
+                findings = pipeline._check_swarm_livelock(action)
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].code, ALERT_SWARM_LIVELOCK_PING_PONG)
+        self.assertEqual(findings[0].recommends, Verdict.ESCALATE_HITL)
+        self.assertTrue(findings[0].evidence["requires_hitl"])
+        self.assertEqual(
+            set(findings[0].evidence["participating_agents"]),
+            {"coder", "reviewer", "architect"},
+        )
 
     def test_fifty_agent_handoff_recording_benchmark(self) -> None:
         detector = SwarmLivelockDetector(max_edges=1024)
