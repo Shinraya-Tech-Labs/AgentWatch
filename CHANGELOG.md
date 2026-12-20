@@ -12,7 +12,6 @@ file and uses it as the GitHub Release body, so keep each version's notes here.
 
 ### Added
 - `panoptis export <RUN>` writes a recorded run as a Markdown incident brief (default) or as JSONL evidence envelopes with `--format jsonl`. Output goes to stdout, or to a file with `--output`.
-- `panoptis doctor` also checks the Python version, optional packages (`psycopg`, `pgvector`, `mcp`), storage directory permissions and free space, the database connection, and Redis when `REDIS_URL` is set. It exits 1 when a check reports FAIL.
 
 ## [0.4.3] - 2026-11-12
 
