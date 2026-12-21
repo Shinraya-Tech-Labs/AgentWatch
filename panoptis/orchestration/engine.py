@@ -47,7 +47,7 @@ class MessageType(str, Enum):
     HEARTBEAT = "heartbeat"
 
 
-class SwarmLivelockDetected(RuntimeError):
+class SwarmLivelockDetectedError(RuntimeError):
     """Raised when an outgoing agent message would continue a detected swarm livelock."""
 
     def __init__(self, report: SwarmLivelockReport) -> None:
@@ -316,7 +316,7 @@ class OrchestrationEngine:
             )
             self.last_livelock_report = report
             if report.detected:
-                raise SwarmLivelockDetected(report)
+                raise SwarmLivelockDetectedError(report)
 
         msg = AgentMessage(
             sender_id=sender_id,

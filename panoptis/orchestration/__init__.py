@@ -1,15 +1,15 @@
 from panoptis.orchestration.engine import *
+from panoptis.orchestration.handoff_tracker import (
+    ALERT_AGENT_DELEGATION_DEADLOCK,
+    HandoffDeadlockReport,
+    HandoffGraphTracker,
+)
 from panoptis.orchestration.swarm_livelock import (
     ALERT_SWARM_LIVELOCK_PING_PONG,
     HandoffEdge,
     SwarmLivelockDetector,
     SwarmLivelockReport,
     semantic_progress_delta,
-)
-from panoptis.orchestration.handoff_tracker import (
-    ALERT_AGENT_DELEGATION_DEADLOCK,
-    HandoffDeadlockReport,
-    HandoffGraphTracker,
 )
 
 __all__ = [
@@ -20,7 +20,7 @@ __all__ = [
     "TaskGraph",
     "SharedMemoryBus",
     "OrchestrationEngine",
-    "SwarmLivelockDetected",
+    "SwarmLivelockDetectedError",
     "HandoffGraphTracker",
     "HandoffDeadlockReport",
     "ALERT_AGENT_DELEGATION_DEADLOCK",
