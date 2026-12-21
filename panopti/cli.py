@@ -232,11 +232,29 @@ def main(args: list[str] | None = None) -> Any:
     if argv and argv[0] == "attest":
         if len(argv) >= 2 and argv[1] == "report":
             return _attest_report(argv[2:])
-        if len(argv) >= 3 and argv[1] == "verify":
-            filepath = argv[2]
-            # --key: an explicit key; otherwise the configured keyring (AGENTWATCH_ATTEST_KEYS).
-            # There is no default key.
-            key = argv[4] if len(argv) >= 5 and argv[3] in ("-k", "--key") else None
+        if len(argv) >= 2 and argv[1] == "verify":
+            usage = "Usage: panopti attest verify <seal_file.json> [--key <secret_key>]"
+            rest = argv[2:]
+            filepath: str | None = None
+            key: str | None = None
+            i = 0
+            while i < len(rest):
+                arg = rest[i]
+                if arg in ("-k", "--key"):
+                    if i + 1 >= len(rest):
+                        print(f"Error: {arg} needs a value\n{usage}", file=sys.stderr)
+                        return 1
+                    key = rest[i + 1]
+                    i += 2
+                elif arg.startswith("-") or filepath is not None:
+                    print(f"Error: unexpected argument '{arg}'\n{usage}", file=sys.stderr)
+                    return 1
+                else:
+                    filepath = arg
+                    i += 1
+            if filepath is None:
+                print(usage, file=sys.stderr)
+                return 1
             try:
                 from panopti.attest import AttestationEngine, PanoptiAttestationSeal
                 from panopti.attest_keys import AttestationKeyError, keyring_from_env
@@ -265,7 +283,8 @@ def main(args: list[str] | None = None) -> Any:
         print("Usage: panopti attest verify <seal_file.json> [--key <secret_key>]")
         print("       panopti attest report <seal_file.json> [--format md|html] [--output <path>]")
         return 1
-
+    
+        
     if argv and argv[0] == "replay":
         if len(argv) >= 2:
             filepath = argv[1]

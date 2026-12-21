@@ -106,3 +106,51 @@ def test_cli_synth(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr().out
     assert "SYNTHESIS COMPLETED" in captured
     assert "REPETITIVE_HAMMERING" in captured
+
+def test_cli_attest_verify_key_before_and_after_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--key works both before and after the seal file path."""
+    key = "cli-test-key-" + "x" * 32
+    seal = AttestationEngine.create_seal(
+        merkle_root="abc123merkle",
+        tool_count=3,
+        confidence_floor=0.95,
+        secret_key=key,
+    )
+    seal_file = tmp_path / "seal.json"
+    seal_file.write_text(seal.to_json(), encoding="utf-8")
+
+    # --key after path
+    assert main(["attest", "verify", str(seal_file), "--key", key]) == 0
+    assert "VERIFIED ATTESTATION SEAL" in capsys.readouterr().out
+
+    # --key before path
+    assert main(["attest", "verify", "--key", key, str(seal_file)]) == 0
+    assert "VERIFIED ATTESTATION SEAL" in capsys.readouterr().out
+
+
+def test_cli_attest_verify_missing_key_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--key without a value returns exit code 1 with a usage error."""
+    seal_file = tmp_path / "seal.json"
+    seal_file.write_text("{}", encoding="utf-8")
+
+    assert main(["attest", "verify", str(seal_file), "--key"]) == 1
+    err = capsys.readouterr().err
+    assert "--key needs a value" in err
+    assert "Usage:" in err
+
+
+def test_cli_attest_verify_unexpected_extra_arg(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Extra positional arguments return exit code 1 with a usage error."""
+    seal_file = tmp_path / "seal.json"
+    seal_file.write_text("{}", encoding="utf-8")
+
+    assert main(["attest", "verify", str(seal_file), "extra_arg"]) == 1
+    err = capsys.readouterr().err
+    assert "unexpected argument" in err
+    assert "Usage:" in err
