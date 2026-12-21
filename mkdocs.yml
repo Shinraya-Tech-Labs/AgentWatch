@@ -32,6 +32,7 @@ nav:
   - CLI:
       - Getting Started: cli/getting-started.md
       - Commands: cli/commands.md
+      - Panopti: cli/panopti.md
       - API Reference: cli/api.md
   - Guides:
       - Getting Started (project): getting-started.md
