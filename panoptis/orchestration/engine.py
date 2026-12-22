@@ -55,6 +55,10 @@ class SwarmLivelockDetectedError(RuntimeError):
         super().__init__(f"{report.alert_code}: {report.cycle_str}")
 
 
+# Backward-compatible name for callers using the original exception symbol.
+SwarmLivelockDetected = SwarmLivelockDetectedError
+
+
 @dataclass
 class AgentMessage:
     message_id: str = field(default_factory=lambda: str(uuid.uuid4()))
