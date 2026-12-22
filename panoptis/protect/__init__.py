@@ -13,6 +13,13 @@ Quick start::
 See :mod:`panoptis.protect.pipeline` for the stage order and failure behaviour.
 """
 
+from panoptis.orchestration.swarm_livelock import (
+    ALERT_SWARM_LIVELOCK_PING_PONG,
+    SwarmLivelockDetector,
+    SwarmLivelockReport,
+    semantic_progress_delta,
+)
+
 from panoptis.protect.approvals import (
     ApprovalBroker,
     ApprovalError,
