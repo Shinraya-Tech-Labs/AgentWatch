@@ -21,6 +21,7 @@ __all__ = [
     "SharedMemoryBus",
     "OrchestrationEngine",
     "SwarmLivelockDetectedError",
+    "SwarmLivelockDetected",
     "HandoffGraphTracker",
     "HandoffDeadlockReport",
     "ALERT_AGENT_DELEGATION_DEADLOCK",
