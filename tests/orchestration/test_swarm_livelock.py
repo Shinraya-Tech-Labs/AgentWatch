@@ -37,8 +37,16 @@ class TestSwarmLivelockDetector(unittest.TestCase):
         detector = SwarmLivelockDetector(min_cycle_repetitions=2, progress_epsilon=0.35)
         stages = [
             ("Planner", "Coder", "Draft PostgreSQL migration script for user_sessions table"),
-            ("Coder", "Tester", "Execute pytest integration suite against ephemeral docker postgres"),
-            ("Tester", "Planner", "All 42 unit tests passed; prepare production canary rollout checklist"),
+            (
+                "Coder",
+                "Tester",
+                "Execute pytest integration suite against ephemeral docker postgres",
+            ),
+            (
+                "Tester",
+                "Planner",
+                "All 42 unit tests passed; prepare production canary rollout checklist",
+            ),
             ("Planner", "Coder", "Add Prometheus latency histogram buckets for billing webhook"),
             ("Coder", "Tester", "Benchmark p99 throughput under 500 concurrent websocket clients"),
             ("Tester", "Planner", "Publish signed SBOM artifact and release tag v2.4.0"),
