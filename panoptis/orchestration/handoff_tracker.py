@@ -58,34 +58,80 @@ class HandoffGraphTracker:
                 graph[src] = active
                 nodes.update([src, *(t for t, _ in active)])
 
-        color = {node: self.WHITE for node in nodes}
-        path: list[str] = []
-        cycle_found: list[str] = []
+        index_counter = 0
+        indices: dict[str, int] = {}
+        lowlink: dict[str, int] = {}
+        stack: list[str] = []
+        on_stack: set[str] = set()
+        sccs: list[list[str]] = []
 
-        def dfs(u: str) -> bool:
-            color[u] = self.GRAY
-            path.append(u)
+        def strongconnect(u: str) -> None:
+            nonlocal index_counter
+            indices[u] = index_counter
+            lowlink[u] = index_counter
+            index_counter += 1
+            stack.append(u)
+            on_stack.add(u)
+
             for v, _ in graph.get(u, []):
-                if color.get(v, self.WHITE) == self.GRAY:
-                    cycle = path[path.index(v) :] + [v]
-                    if len(cycle) >= 3:
-                        cycle_found.extend(cycle)
-                        return True
-                elif color.get(v, self.WHITE) == self.WHITE and dfs(v):
-                    return True
-            path.pop()
-            color[u] = self.BLACK
-            return False
+                if v not in indices:
+                    strongconnect(v)
+                    lowlink[u] = min(lowlink[u], lowlink[v])
+                elif v in on_stack:
+                    lowlink[u] = min(lowlink[u], indices[v])
+
+            if lowlink[u] == indices[u]:
+                comp: list[str] = []
+                while True:
+                    w = stack.pop()
+                    on_stack.remove(w)
+                    comp.append(w)
+                    if w == u:
+                        break
+                comp.reverse()
+                sccs.append(comp)
 
         for node in sorted(nodes):
-            if color[node] == self.WHITE and dfs(node):
-                tasks = [i for s in cycle_found[:-1] for _, i in graph.get(s, []) if i]
-                return HandoffDeadlockReport(
-                    deadlock_detected=True,
-                    cycle=cycle_found,
-                    cycle_str=" -> ".join(cycle_found),
-                    active_tasks=tasks,
-                    alert_code=ALERT_AGENT_DELEGATION_DEADLOCK,
-                )
+            if node not in indices:
+                strongconnect(node)
+
+        for comp in sccs:
+            comp_set = set(comp)
+            has_self_loop = len(comp) == 1 and any(
+                t == comp[0] for t, _ in graph.get(comp[0], [])
+            )
+            if len(comp) <= 1 and not has_self_loop:
+                continue
+
+            if has_self_loop:
+                cycle = [comp[0], comp[0]]
+            else:
+                start = comp[0]
+                cycle = [start]
+                visited = {start}
+                curr = start
+                while True:
+                    next_nodes = [
+                        t for t, _ in graph.get(curr, []) if t in comp_set
+                    ]
+                    chosen = next((t for t in next_nodes if t not in visited), None)
+                    if chosen is None:
+                        if any(t == start for t in next_nodes):
+                            cycle.append(start)
+                        break
+                    cycle.append(chosen)
+                    visited.add(chosen)
+                    curr = chosen
+                if cycle[-1] != start:
+                    cycle = comp + [start]
+
+            tasks = [i for s in cycle[:-1] for _, i in graph.get(s, []) if i]
+            return HandoffDeadlockReport(
+                deadlock_detected=True,
+                cycle=cycle,
+                cycle_str=" -> ".join(cycle),
+                active_tasks=tasks,
+                alert_code=ALERT_AGENT_DELEGATION_DEADLOCK,
+            )
 
         return HandoffDeadlockReport(deadlock_detected=False)
