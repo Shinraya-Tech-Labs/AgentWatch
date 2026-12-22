@@ -148,9 +148,7 @@ class SwarmLivelockDetector:
             if len(members) < 2:
                 continue
             member_set = set(members)
-            internal = [
-                w for (u, v), w in weights.items() if u in member_set and v in member_set
-            ]
+            internal = [w for (u, v), w in weights.items() if u in member_set and v in member_set]
             if internal and (sum(internal) / len(internal)) >= avg_weight * density_factor:
                 thrashing.append(sorted(members))
         return thrashing
