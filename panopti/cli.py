@@ -117,20 +117,31 @@ def main(args: list[str] | None = None) -> Any:
             print("For all core PANOPTIS commands, pass standard subcommands.\n")
 
     if argv and argv[0] == "demo":
-        from panopti.demo import run_interactive_demo
-
         fast = "--fast" in argv
         no_color = "--no-color" in argv
         theme: str | None = None
         if "--theme" in argv:
             t_idx = argv.index("--theme")
-            if t_idx + 1 < len(argv):
-                theme = argv[t_idx + 1]
+            if t_idx + 1 >= len(argv) or argv[t_idx + 1].startswith("-"):
+                print("Error: --theme needs a value", file=sys.stderr)
+                return 2
+            from panopti.themes import ThemeManager
+
+            theme = argv[t_idx + 1].strip().lower()
+            themes = ThemeManager.list_themes()
+            if theme not in themes:
+                print(
+                    f"Error: unknown theme '{argv[t_idx + 1]}' (choose: {', '.join(themes)})",
+                    file=sys.stderr,
+                )
+                return 2
         kill_file: str | None = None
         if "--kill-file" in argv:
             k_idx = argv.index("--kill-file")
             if k_idx + 1 < len(argv):
                 kill_file = argv[k_idx + 1]
+        from panopti.demo import run_interactive_demo
+
         return run_interactive_demo(fast=fast, no_color=no_color, theme=theme, kill_file=kill_file)
 
     if argv and argv[0] == "doctor":
@@ -165,14 +176,26 @@ def main(args: list[str] | None = None) -> Any:
         return 0
 
     if argv and argv[0] in ("top", "live"):
-        from panopti.presets.profiles import get_profile
         from panoptis.circuit_breaker import CircuitBreaker, CircuitThresholds
 
         profile_name = "devops"
         if "--profile" in argv:
             idx = argv.index("--profile")
-            if idx + 1 < len(argv):
-                profile_name = argv[idx + 1]
+            if idx + 1 >= len(argv) or argv[idx + 1].startswith("-"):
+                print("Error: --profile needs a value", file=sys.stderr)
+                return 2
+            profile_name = argv[idx + 1].strip().lower()
+        from panopti.presets.profiles import PROFILES
+
+        if profile_name not in PROFILES:
+            choices = ", ".join(sorted(PROFILES))
+            print(
+                f"Error: unknown profile '{profile_name}' (choose: {choices})",
+                file=sys.stderr,
+            )
+            return 2
+        from panopti.presets.profiles import get_profile
+
         prof = get_profile(profile_name)
 
         try:

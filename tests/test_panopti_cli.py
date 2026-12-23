@@ -30,6 +30,39 @@ def test_cli_live_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert "PANOPTI LIVE MONITOR [PROFILE" in captured
 
 
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["top", "--profile", "fintec"], "unknown profile 'fintec'"),
+        (["top", "--profile"], "--profile needs a value"),
+        (["demo", "--theme", "cyberpunx"], "unknown theme 'cyberpunx'"),
+        (["demo", "--theme"], "--theme needs a value"),
+    ],
+)
+def test_cli_rejects_unknown_or_missing_profile_and_theme(
+    args: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(args) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_cli_profile_accepts_mixed_case(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["top", "--profile", "FiNtEcH"]) == 0
+    assert "PROFILE: FINTECH" in capsys.readouterr().out
+
+
+def test_cli_theme_accepts_mixed_case(monkeypatch) -> None:
+    called = {}
+
+    def capture_demo(**kwargs):
+        called.update(kwargs)
+        return 0
+
+    monkeypatch.setattr("panopti.demo.run_interactive_demo", capture_demo)
+    assert main(["demo", "--theme", "MaTrIx"]) == 0
+    assert called["theme"] == "matrix"
+
+
 def test_cli_witness_verify_valid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """panopti witness verify confirms valid cryptographic proof."""
     chain = WitnessChain("test-cli-witness")
