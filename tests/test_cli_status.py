@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 from typer.testing import CliRunner
 
-from agentwatch.cli.main import app
+from panoptis.cli.main import app
 
 runner = CliRunner()
 
@@ -35,7 +35,7 @@ def test_status_command_success(mock_sleep):
         result = runner.invoke(app, ["server", "status"])
 
     assert result.exit_code == 0
-    assert "AgentWatch Live Runtime Dashboard" in result.stdout
+    assert "PANOPTIS Live Runtime Dashboard" in result.stdout
     assert "Active Sessions:" in result.stdout
     assert "Total Tokens:" in result.stdout
 

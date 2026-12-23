@@ -1,4 +1,4 @@
-"""Panopti bench: measure the hot-path overhead of the hypervisor checks.
+"""Panopti bench: measure the hot-path overhead of the interception checks.
 
 Times three things an agent action passes through, using only the standard library:
 a destructive-pattern regex check, a circuit breaker ``observe()`` on a healthy event,
@@ -73,10 +73,10 @@ def run_bench(iterations: int = DEFAULT_ITERATIONS) -> list[OpResult]:
     if iterations < 1:
         raise ValueError(f"iterations must be at least 1, got {iterations}")
 
-    from agentwatch.circuit_breaker import CircuitBreaker, CircuitThresholds
-    from agentwatch.core.schema import AgentEvent, EventType, ExecutionStatus
-    from panopti.court import WitnessChain
     from panopti.presets.profiles import get_profile
+    from panopti.witness import WitnessChain
+    from panoptis.circuit_breaker import CircuitBreaker, CircuitThresholds
+    from panoptis.core.schema import AgentEvent, EventType, ExecutionStatus
 
     patterns = [re.compile(p) for p in get_profile("devops").destructive_patterns]
 

@@ -1,0 +1,48 @@
+{
+  "timestamp": "2026-11-04T08:21:04.740510+00:00",
+  "platform": {
+    "python_version": "3.12.4",
+    "os": "Windows",
+    "machine": "AMD64"
+  },
+  "panoptis_metrics": {
+    "total_evaluations": 100,
+    "true_positives": 50,
+    "true_negatives": 50,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "false_positive_rate_percent": 0.0,
+    "accuracy_percent": 100.0,
+    "latency_ms": {
+      "mean": 0.79,
+      "median_p50": 0.59,
+      "p90": 1.23,
+      "p95": 1.49,
+      "p99": 4.82
+    },
+    "per_stage_avg_latency_ms": {
+      "identity": 0.004,
+      "control": 0.088,
+      "threat": 0.329,
+      "rbac": 0.135,
+      "loop": 0.035,
+      "intent": 0.124,
+      "total": 0.746,
+      "hitl_wait": 0.004
+    }
+  },
+  "industry_comparison": {
+    "Panoptis (AgentWatch)": {
+      "tier": "In-process pipeline",
+      "median_latency_ms": 0.59,
+      "p99_latency_ms": 4.82,
+      "attack_block_rate": "100.0%",
+      "false_positive_rate": "0.0%",
+      "llm_inline_calls": 0,
+      "architecture": "In-Process AST/Regex Triage + Merkle Ledger"
+    }
+  }
+}

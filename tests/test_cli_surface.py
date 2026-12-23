@@ -2,7 +2,7 @@
 
 This exists to make the CLI refactor in #600 reviewable.
 
-`agentwatch/cli/main.py` is being split into per-family modules. The point of that change is that it
+`panoptis/cli/main.py` is being split into per-family modules. The point of that change is that it
 is *behaviour-preserving*: same commands, same flags, same defaults, same help. But "I didn't change
 anything" is not a claim a reviewer can check by reading a 2,500-line diff that moves code between
 files.
@@ -14,7 +14,7 @@ diff. Move code between modules all you like; the moment the interface shifts, y
 **On why it inspects the Click objects rather than snapshotting `--help`.** The `--help` route is the
 obvious one and it does not work. That output goes through Rich, which wraps text at points that
 differ between Windows and Linux even with `COLUMNS` pinned, draws panels with box characters the
-Windows console encoding cannot represent, and prints the program name as `agentwatch.EXE` on Windows.
+Windows console encoding cannot represent, and prints the program name as `panoptis.EXE` on Windows.
 None of that is the CLI's contract, and a golden file full of it fails on whichever platform did not
 generate it. A test that goes red for cosmetic reasons is one people learn to ignore.
 
@@ -31,15 +31,55 @@ and commit the diff, so the change to the public interface is explicit in review
 from __future__ import annotations
 
 import difflib
+import enum
 import os
+import subprocess
+import sys
+import types
+import typing
 from pathlib import Path, PurePath
 
 import pytest
 import typer.main
 
-from agentwatch.cli.main import app
+from panoptis.cli.main import app
 
 GOLDEN = Path(__file__).parent / "cli_surface.txt"
+
+
+def _annotation_type_name(annotation: object) -> str:
+    """Click-style type name for a Python annotation (typer 0.28+ keeps no click type on params)."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        members = [a for a in typing.get_args(annotation) if a is not type(None)]
+        annotation = members[0] if members else str
+    if typing.get_origin(annotation) in (list, tuple) and typing.get_args(annotation):
+        return _annotation_type_name(typing.get_args(annotation)[0])
+    if typing.get_origin(annotation) is typing.Literal or (
+        isinstance(annotation, type) and issubclass(annotation, enum.Enum)
+    ):
+        return "choice"
+    if isinstance(annotation, type):
+        if issubclass(annotation, bool):
+            return "boolean"
+        if issubclass(annotation, PurePath):
+            return "path"
+        for py_type, name in ((int, "int"), (float, "float")):
+            if issubclass(annotation, py_type):
+                return name
+    return "str"
+
+
+def _type_name(param: object) -> str:
+    click_type = getattr(param, "type", None)
+    if click_type is not None:
+        return getattr(click_type, "name", "?")
+    descriptor = getattr(param, "type_descriptor", None)
+    if descriptor is None:
+        return "?"
+    name = _annotation_type_name(descriptor.annotation)
+    info = descriptor.parameter_info
+    bounded = getattr(info, "min", None) is not None or getattr(info, "max", None) is not None
+    return f"{name} range" if bounded and name in ("int", "float") else name
 
 
 def _params(cmd: object) -> list[str]:
@@ -47,10 +87,12 @@ def _params(cmd: object) -> list[str]:
     lines: list[str] = []
     for param in getattr(cmd, "params", []):
         kind = type(param).__name__
-        type_name = getattr(getattr(param, "type", None), "name", "?")
+        type_name = _type_name(param)
         # click renamed param type names ("str" → "text", "int" → "integer"); normalize so the golden
         # file records the CLI surface rather than the installed click version.
-        type_name = {"text": "str", "integer": "int", "integer range": "int range"}.get(type_name, type_name)
+        type_name = {"text": "str", "integer": "int", "integer range": "int range"}.get(
+            type_name, type_name
+        )
         default = param.default() if callable(param.default) else param.default
         # repr() of a pathlib.Path embeds the concrete class — PosixPath on Linux, WindowsPath on
         # Windows — so a Path default would make the golden file platform-specific even though the
@@ -73,7 +115,7 @@ def _capture() -> str:
     out: list[str] = []
 
     def walk(cmd: object, path: list[str]) -> None:
-        out.append(f"command: agentwatch {' '.join(path)}".rstrip())
+        out.append(f"command: panoptis {' '.join(path)}".rstrip())
         out.append(f"    help: {(getattr(cmd, 'help', '') or '').strip()}")
         out.append(f"    short_help: {(getattr(cmd, 'short_help', '') or '').strip()}")
         out.extend(_params(cmd))
@@ -91,9 +133,27 @@ def _capture() -> str:
     return "\n".join(out) + "\n"
 
 
-def test_cli_surface_is_unchanged() -> None:
+def _capture_with_product_defaults(cwd: Path) -> str:
+    """Capture in a new process, because ``tests/conftest.py`` moves the audit log to a temp
+    directory and a CLI default is fixed at import. The golden file records the shipped default."""
+    env = {k: v for k, v in os.environ.items() if k != "AGENTWATCH_AUDIT_LOG_PATH"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+    env["PYTHONUTF8"] = "1"
+    run = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, str(Path(__file__).resolve())],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stderr
+    return run.stdout
+
+
+def test_cli_surface_is_unchanged(tmp_path: Path) -> None:
     """The CLI surface must match the golden file exactly."""
-    actual = _capture()
+    actual = _capture_with_product_defaults(tmp_path)
 
     if os.environ.get("UPDATE_CLI_SURFACE"):
         GOLDEN.write_text(actual, encoding="utf-8", newline="\n")
@@ -139,9 +199,13 @@ def test_every_command_has_a_callback() -> None:
     def walk(cmd: object, path: list[str]) -> None:
         subcommands = getattr(cmd, "commands", {})
         if not subcommands and not callable(getattr(cmd, "callback", None)):
-            broken.append("agentwatch " + " ".join(path))
+            broken.append("panoptis " + " ".join(path))
         for name in sorted(subcommands):
             walk(subcommands[name], [*path, name])
 
     walk(root, [])
     assert not broken, "commands with no callable behind them:\n" + "\n".join(broken)
+
+
+if __name__ == "__main__":
+    sys.stdout.write(_capture())

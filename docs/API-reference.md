@@ -115,6 +115,8 @@ solving locally in one route.
 
 ### Rate-limit headers
 
+Callers with a valid `X-Api-Key` are limited per tenant. Anyone else is limited per client address. Only requests with no key count towards the global limit. `X-Forwarded-For` is used only when the connection comes from a proxy in `AGENTWATCH_TRUSTED_PROXIES`. `/health` and `/metrics` are not counted here, and keep their per-minute limit.
+
 Every response — including successful ones and the `429` itself — carries four headers:
 
 ```
@@ -131,31 +133,31 @@ while its own budget is untouched. Clients should read both.
 To start monitoring your AI agents, make sure you import the core functions from the root package:
 
 '''python
-import agentwatch'''
+import panoptis'''
 
 Core SDK Methods
-1. agentwatch.watch
+1. panoptis.watch
 What it does: This is the primary entry point for AgentWatch. It dynamically attaches monitoring hooks to an active AI agent instance. Once wrapped, it automatically streams execution trace events, logs performance metrics, and applies active safety policies in real time.
 
 Returns: The monitored, safety wrapped agent instance.
 
-2. agentwatch.detect_framework
+2. panoptis.detect_framework
 What it does: Inspects a live runtime object to identify which orchestration library is being used behind the scenes.
 
 Supported Frameworks: Dynamically identifies popular frameworks like LangChain, CrewAI, and AutoGen.
 
 Returns: A reference to the identified framework adapter class.
 
-3. agentwatch.detect_framework_label
+3. panoptis.detect_framework_label
 What it does: A helper method that identifies the running agent framework and returns a clean, human readable string such as langchain, crewai, or autogen.
 
 Returns: A string label.
 
-4. agentwatch.GenericAdapter
+4. panoptis.GenericAdapter
 What it does: The base adapter class used for parsing agent lifecycles. If you are running an in house or unsupported agent framework, you can subclass GenericAdapter to build custom telemetry parsing logic.
 
 SDK Exceptions
-agentwatch.AgentWatchBlockedError
+panoptis.AgentWatchBlockedError
 What it does: This exception is instantly raised at runtime if an agent action, reasoning step, or tool invocation violates your active safety guardrails, such as attempting an illegal file system command.
 
 REST API Endpoints
@@ -276,6 +278,21 @@ older_than_hours: integer, required
 
 dry_run: boolean, default is false
 
+Right to Erasure
+Endpoint: POST /api/v1/gdpr/erase
+
+Description: Erases a subject's v1 data in the caller's tenant and returns an HMAC-signed receipt. Answers 200 when every target completed and 207 when any target failed, with the signed receipt in both cases. An unknown id and another tenant's id produce the same receipt. The receipt lists what was reached and what was not; see [ERASURE.md](ERASURE.md).
+
+Request Body:
+
+identifier: string, required, not blank
+
+scope: user_id (default), agent_id, session_id or tenant_id
+
+reason: string, default is right_to_erasure
+
+initiated_by: string, optional
+
 Ingestion Engine Metrics
 Endpoint: GET /api/v1/ingestion/metrics
 
@@ -316,17 +333,19 @@ Guardrails and Safety Management
 Enumerate Git or File State Checkpoints
 Endpoint: GET /api/v1/sessions/{session_id}/checkpoints
 
-Description: Looks up isolated filesystem checkpointing logs captured during runtime tracking.
+Description: Lists the session's checkpoints, for the caller's tenant only. The API process creates no checkpoints today, so this list is empty.
 
 Trigger State Rollback
 Endpoint: POST /api/v1/sessions/{session_id}/rollback
 
-Description: Automatically rolls back file adjustments and system actions to reverse unwanted or destructive agent behaviors.
+Description: Restores a checkpoint of this session in the caller's tenant. Any other checkpoint id answers as an unknown one. The API process creates no checkpoints today, so this answers `failed`.
 
 Command Execution Safety Check
 Endpoint: POST /api/v1/safety/check
 
 Description: Validates terminal commands and scripts inside an offline simulation layer to catch threats before real execution occurs.
+
+Requires an API key, is rate limited, and rejects oversized input with 422. The rule-by-rule `threat_path` and custom-rule names are returned only to the policy owner (the self-hosted key holder or the cloud operator); cloud tenants get the decision and risk level. See [TENANCY.md](TENANCY.md#policy-dry-run-endpoint-post-apiv1safetycheck-to-008).
 
 Manage Active Safety Policies
 GET /api/v1/safety/policy — Requires `policy:read`; returns the active policy.
@@ -343,6 +362,8 @@ How to Authenticate:
 For Browser Clients: Pass your API token directly as a query parameter in the connection URL: ws://<host>/ws/events?api_key=your_api_key_here
 
 For Non-Browser Clients (such as backend consumers): Pass a short-lived token or 'API key' via the standard X-Api-Key header during the initial connection handshake.
+
+In tenant-scoped deployments (cloud mode, or `AGENTWATCH_TENANT_KEYS`) a connection receives only its own tenant's events. A missing or invalid key closes with code 4001, and an `X-Tenant-ID` that does not match the key's tenant closes with 4003.
 
 Cloud and Multi Tenant Administration
 When running AgentWatch in a multi tenant cloud environment, use these endpoints to isolate teams and handle access controls:

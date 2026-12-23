@@ -1,4 +1,4 @@
-"""Panopti CLI: Unified terminal command center for Panopti and AgentWatch."""
+"""Panopti CLI: Unified terminal command center for Panopti and PANOPTIS."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from panopti._banner import PANOPTI_ASCII_BANNER
+from panopti._banner import print_banner
 
 
 def _int_flag(argv: list[str], flag: str, *, default: int, minimum: int) -> int:
@@ -80,53 +80,64 @@ def _attest_report(rest: list[str]) -> int:
     return 0
 
 
+def _tolerate_any_console() -> None:
+    """A console that cannot encode a character shows a substitute instead of crashing."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 def main(args: list[str] | None = None) -> Any:
-    """CLI entrypoint dispatching Panopti-specific commands and delegating to AgentWatch."""
+    """CLI entrypoint dispatching Panopti-specific commands and delegating to PANOPTIS."""
+    _tolerate_any_console()
     argv = list(sys.argv[1:] if args is None else args)
 
     if not argv or argv[0] in ("-h", "--help") and len(argv) == 1:
         # Check if user specifically called 'panopti --help'
         prog = Path(sys.argv[0]).stem
         if "panopti" in prog.lower() and not argv:
-            print(PANOPTI_ASCII_BANNER)
+            print_banner()
             print("Usage: panopti [COMMAND] [ARGS]...\n")
             print("Panopti Commands:")
-            print("  demo            Run interactive terminal hypervisor simulation (DROP TABLE intercept)")
-            print("  playground      Launch zero-dependency local web interactive playground")
+            print(
+                "  demo            Run a scripted terminal illustration (not the real pipeline) [--theme <name>] [--kill-file <path>]"
+            )
             print("  doctor          Run system, interceptor, and circuit breaker health checks")
             print(
-                "  top / live      Interactive terminal sentinel monitor [--profile <name>]"
+                "  top / live      Interactive terminal live monitor [--profile <name>]"
                 " [--cooldown <s>] [--max-failures <n>]"
             )
-            print("  bench           Measure hypervisor latency overhead [--iterations <n>]")
-            print("  court verify    Verify a cryptographic execution witness proof (.json)")
+            print("  bench           Measure interception latency overhead [--iterations <n>]")
+            print("  witness verify  Verify a cryptographic execution witness proof (.json)")
             print("  attest verify   Verify an immutable cryptographic policy attestation seal")
             print("  attest report   Export a seal as a Markdown or HTML report [--format md|html]")
             print("  replay          Run deterministic shadow replay of an execution tape (.json)")
             print("  synth           Synthesize invariant contracts from trace (.json)\n")
             print("Available Profiles: fintech, devops, healthcare, support\n")
-            print("For all core AgentWatch commands, pass standard subcommands.\n")
+            print("For all core PANOPTIS commands, pass standard subcommands.\n")
 
     if argv and argv[0] == "demo":
         from panopti.demo import run_interactive_demo
+
         fast = "--fast" in argv
         no_color = "--no-color" in argv
-        return run_interactive_demo(fast=fast, no_color=no_color)
-
-    if argv and argv[0] == "playground":
-        from panopti.playground import launch_local_playground
-        port = 8080
-        if len(argv) >= 3 and argv[1] in ("-p", "--port"):
-            try:
-                port = int(argv[2])
-            except ValueError:
-                pass
-        return launch_local_playground(port=port)
+        theme: str | None = None
+        if "--theme" in argv:
+            t_idx = argv.index("--theme")
+            if t_idx + 1 < len(argv):
+                theme = argv[t_idx + 1]
+        kill_file: str | None = None
+        if "--kill-file" in argv:
+            k_idx = argv.index("--kill-file")
+            if k_idx + 1 < len(argv):
+                kill_file = argv[k_idx + 1]
+        return run_interactive_demo(fast=fast, no_color=no_color, theme=theme, kill_file=kill_file)
 
     if argv and argv[0] == "doctor":
         from panopti.doctor import format_doctor_report, run_diagnostics
+
         diag = run_diagnostics()
-        print(PANOPTI_ASCII_BANNER)
+        print_banner()
         print(format_doctor_report(diag))
         return 0
 
@@ -143,18 +154,20 @@ def main(args: list[str] | None = None) -> Any:
             return 2
         if "--iterations" in rest:
             idx = rest.index("--iterations")
-            rest = rest[:idx] + rest[idx + 2:]
+            rest = rest[:idx] + rest[idx + 2 :]
         if rest:
             print(f"Error: unexpected argument '{rest[0]}'", file=sys.stderr)
             print(usage, file=sys.stderr)
             return 2
         from panopti.bench import format_bench_report, run_bench
+
         print(format_bench_report(run_bench(iterations), iterations))
         return 0
 
     if argv and argv[0] in ("top", "live"):
-        from agentwatch.circuit_breaker import CircuitBreaker, CircuitThresholds
         from panopti.presets.profiles import get_profile
+        from panoptis.circuit_breaker import CircuitBreaker, CircuitThresholds
+
         profile_name = "devops"
         if "--profile" in argv:
             idx = argv.index("--profile")
@@ -175,8 +188,8 @@ def main(args: list[str] | None = None) -> Any:
             ),
         )
 
-        print(PANOPTI_ASCII_BANNER)
-        print(f"👁️  PANOPTI SENTINEL [LIVE MONITOR - PROFILE: {prof.name.upper()}]")
+        print_banner()
+        print(f"👁️  PANOPTI LIVE MONITOR [PROFILE: {prof.name.upper()}]")
         print("--------------------------------------------------")
         print(f"Description:        {prof.description}")
         print("Active Interceptor: ONLINE (0.00ms latency)")
@@ -190,16 +203,20 @@ def main(args: list[str] | None = None) -> Any:
         print("Listening on telemetry socket... (Press Ctrl+C to exit)")
         return 0
 
-    if argv and argv[0] == "court":
+    # "court" is the old name of "witness", kept so existing scripts keep working
+    if argv and argv[0] in ("witness", "court"):
         if len(argv) >= 3 and argv[1] == "verify":
             filepath = argv[2]
             try:
-                from panopti.court import WitnessChain
+                from panopti.witness import WitnessChain
+
                 with open(filepath, encoding="utf-8") as f:
                     proof = json.load(f)
                 valid, err = WitnessChain.verify_proof(proof)
                 if valid:
-                    print(f"✅ VERIFIED: Witness proof in '{filepath}' is cryptographically intact.")
+                    print(
+                        f"✅ VERIFIED: Witness proof in '{filepath}' is cryptographically intact."
+                    )
                     print(f"   Root Hash: {proof.get('root_hash')}")
                     print(f"   Entries:   {len(proof.get('entries', []))}")
                     return 0
@@ -209,7 +226,7 @@ def main(args: list[str] | None = None) -> Any:
             except Exception as e:
                 print(f"Error reading proof file: {e}", file=sys.stderr)
                 return 1
-        print("Usage: panopti court verify <proof_file.json>")
+        print("Usage: panopti witness verify <proof_file.json>")
         return 1
 
     if argv and argv[0] == "attest":
@@ -217,15 +234,21 @@ def main(args: list[str] | None = None) -> Any:
             return _attest_report(argv[2:])
         if len(argv) >= 3 and argv[1] == "verify":
             filepath = argv[2]
-            key = (
-                argv[4]
-                if len(argv) >= 5 and argv[3] in ("-k", "--key")
-                else "panopti-seal-default-key"
-            )
+            # --key: an explicit key; otherwise the configured keyring (AGENTWATCH_ATTEST_KEYS).
+            # There is no default key.
+            key = argv[4] if len(argv) >= 5 and argv[3] in ("-k", "--key") else None
             try:
                 from panopti.attest import AttestationEngine, PanoptiAttestationSeal
+                from panopti.attest_keys import AttestationKeyError, keyring_from_env
+
                 with open(filepath, encoding="utf-8") as f:
                     seal = PanoptiAttestationSeal.from_json(f.read())
+                if key is None:
+                    try:
+                        keyring_from_env()
+                    except AttestationKeyError as exc:
+                        print(f"Cannot verify: {exc}", file=sys.stderr)
+                        return 2
                 if AttestationEngine.verify_seal(seal, secret_key=key):
                     print(f"✅ VERIFIED ATTESTATION SEAL: '{seal.seal_id}'")
                     print(f"   Policy Verdict:   {seal.policy_verdict}")
@@ -248,6 +271,7 @@ def main(args: list[str] | None = None) -> Any:
             filepath = argv[1]
             try:
                 from panopti.replay import ReplayTape, ShadowReplayer
+
                 with open(filepath, encoding="utf-8") as f:
                     tape = ReplayTape.from_json(f.read())
                 replayer = ShadowReplayer(tape)
@@ -269,6 +293,7 @@ def main(args: list[str] | None = None) -> Any:
             filepath = argv[1]
             try:
                 from panopti.synth import PolicySynthesizer
+
                 with open(filepath, encoding="utf-8") as f:
                     events = json.load(f)
                 if isinstance(events, dict) and "events" in events:
@@ -286,9 +311,10 @@ def main(args: list[str] | None = None) -> Any:
         print("Usage: panopti synth <trace_file.json>")
         return 1
 
-    # Delegate all standard commands to agentwatch.cli.main
-    from agentwatch.cli.main import main as agentwatch_main
-    return agentwatch_main()
+    # Delegate all standard commands to panoptis.cli.main
+    from panoptis.cli.main import main as panoptis_main
+
+    return panoptis_main()
 
 
 if __name__ == "__main__":

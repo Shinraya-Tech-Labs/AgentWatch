@@ -8,7 +8,7 @@ shadow replay for agent swarms.
 from __future__ import annotations
 
 try:
-    from agentwatch._version import __version__
+    from panoptis._version import __version__
 except (ImportError, ModuleNotFoundError):
     __version__ = "0.2.0"
 
@@ -16,6 +16,7 @@ from panopti.attest import (
     AttestationEngine,
     PanoptiAttestationSeal,
 )
+from panopti.attest_keys import AttestationKeyError, Keyring, keyring_from_env
 from panopti.contracts import (
     Contract,
     ContractRegistry,
@@ -24,9 +25,13 @@ from panopti.contracts import (
     MaxFrequency,
     RequiresPrior,
 )
-from panopti.court import (
-    WitnessChain,
-    WitnessEntry,
+from panopti.egress import (
+    EgressGuard,
+    SSRFBlockedError,
+)
+from panopti.killswitch import (
+    EmergencyKillSwitch,
+    EmergencyStopTriggered,
 )
 from panopti.mesh import (
     SwarmAgentNode,
@@ -41,18 +46,32 @@ from panopti.replay import (
     ReplayTape,
     ShadowReplayer,
 )
+from panopti.shield import (
+    AntiTamperShield,
+    TamperAttemptBlocked,
+)
 from panopti.synth import (
     PolicySynthesizer,
     SynthesizedInvariant,
 )
+from panopti.witness import (
+    WitnessChain,
+    WitnessEntry,
+)
 
 try:
-    from agentwatch.causality import (
+    from panopti.doctor import run_diagnostics
+    from panopti.guard import (
+        GuardDecision,
+        PanoptiGuard,
+        guard,
+    )
+    from panoptis.causality import (
         CUMULATIVE_CONFIDENCE_COLLAPSE,
         ConfidenceCollapseWarning,
         ConfidenceDecayTracker,
     )
-    from agentwatch.circuit_breaker import (
+    from panoptis.circuit_breaker import (
         AgentLoopError,
         AgentLoopException,
         CircuitBreaker,
@@ -61,18 +80,12 @@ try:
         LoopDetector,
         TripReason,
     )
-    from agentwatch.core.watcher import (
+    from panoptis.core.watcher import (
         AgentWatchBlockedError,
         GenericAdapter,
         detect_framework,
         detect_framework_label,
         watch,
-    )
-    from panopti.doctor import run_diagnostics
-    from panopti.guard import (
-        GuardDecision,
-        PanoptiGuard,
-        guard,
     )
 
     PanoptiBlockedError = AgentWatchBlockedError
@@ -138,7 +151,16 @@ __all__ = [
     "DropStepPerturbation",
     "MutateResultPerturbation",
     "PanoptiAttestationSeal",
+    "AttestationKeyError",
+    "Keyring",
+    "keyring_from_env",
     "AttestationEngine",
     "PolicySynthesizer",
     "SynthesizedInvariant",
+    "EmergencyKillSwitch",
+    "EmergencyStopTriggered",
+    "AntiTamperShield",
+    "TamperAttemptBlocked",
+    "EgressGuard",
+    "SSRFBlockedError",
 ]

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import time
 
-from agentwatch.core.schema import AgentEvent, EventType, TokenUsage
-from agentwatch.cost.anomaly import CostAnomalyDetector
-from agentwatch.cost.comparator import estimate, estimate_for_text
-from agentwatch.cost.governance import BudgetAction, BudgetGovernance
-from agentwatch.cost.predictor import TaskCostPredictor
-from agentwatch.cost.roi import DAMAGE_BY_SEVERITY, ROILedger
-from agentwatch.cost.tracker import CostTracker
+from panoptis.core.schema import AgentEvent, EventType, TokenUsage
+from panoptis.cost.anomaly import CostAnomalyDetector
+from panoptis.cost.comparator import estimate, estimate_for_text
+from panoptis.cost.governance import BudgetAction, BudgetGovernance
+from panoptis.cost.predictor import TaskCostPredictor
+from panoptis.cost.roi import DAMAGE_BY_SEVERITY, ROILedger
+from panoptis.cost.tracker import CostTracker
 
 # ─────────────────────────────────────────────
 # CST-001 — Per-session token budget (existing tracker)
@@ -62,8 +62,8 @@ def test_comparator_returns_cheapest_model():
     cheap = report.cheapest()
     expensive = report.most_expensive()
     assert cheap.total < expensive.total
-    # gemini-1.5-flash should beat claude-opus-4-5 at these volumes
-    assert cheap.model in {"gemini-1.5-flash", "gpt-4o-mini"}
+    # the cheapest models beat claude-opus-4-5 at these volumes
+    assert cheap.model in {"gemini-3.5-flash-lite", "gpt-4o-mini"}
 
 
 def test_comparator_from_text():
@@ -214,7 +214,7 @@ def test_tracker_expired_session_evicted():
     assert tracker.get_session("session-expired") is not None
 
     # Set last_accessed to be older than TTL
-    session = tracker._budgets["session-expired"]
+    session = tracker._budgets[("default", "session-expired")]
     session.last_accessed = time.monotonic() - 61.0
 
     # Trigger cleanup
@@ -227,7 +227,7 @@ def test_tracker_active_session_retained():
     tracker.configure_session("session-active")
 
     # Access within TTL
-    session = tracker._budgets["session-active"]
+    session = tracker._budgets[("default", "session-active")]
     session.last_accessed = time.monotonic() - 10.0
 
     # Trigger cleanup
@@ -240,7 +240,7 @@ def test_tracker_access_refreshes_ttl():
     tracker.configure_session("session-refresh")
 
     # Advance time partially by setting last_accessed back
-    session = tracker._budgets["session-refresh"]
+    session = tracker._budgets[("default", "session-refresh")]
     session.last_accessed = time.monotonic() - 40.0
 
     # Access session (which updates last_accessed)
@@ -264,16 +264,16 @@ def test_tracker_multiple_session_cleanup():
     tracker.configure_session("s2")
     tracker.configure_session("s3")
 
-    tracker._budgets["s1"].last_accessed = time.monotonic() - 70.0
-    tracker._budgets["s2"].last_accessed = time.monotonic() - 20.0
-    tracker._budgets["s3"].last_accessed = time.monotonic() - 90.0
+    tracker._budgets[("default", "s1")].last_accessed = time.monotonic() - 70.0
+    tracker._budgets[("default", "s2")].last_accessed = time.monotonic() - 20.0
+    tracker._budgets[("default", "s3")].last_accessed = time.monotonic() - 90.0
 
     # Trigger cleanup
     tracker._cleanup_stale_sessions(force=True)
 
-    assert "s1" not in tracker._budgets
-    assert "s2" in tracker._budgets
-    assert "s3" not in tracker._budgets
+    assert ("default", "s1") not in tracker._budgets
+    assert ("default", "s2") in tracker._budgets
+    assert ("default", "s3") not in tracker._budgets
 
 
 def test_tracker_ttl_config_env_var(monkeypatch):

@@ -1,4 +1,4 @@
-﻿"""Tests for GDPR cross-session erasure (CMP-002).
+"""Tests for GDPR cross-session erasure (CMP-002).
 
 Covers:
 - ErasureRequest / ErasureReceipt / ErasureScope schema models.
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from agentwatch.governance.gdpr import (
+from panoptis.governance.gdpr import (
     CrossSessionErasureService,
     ErasureReceipt,
     ErasureRequest,

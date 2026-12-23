@@ -5,25 +5,30 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
-from agentwatch.causality.decay import (
-    CUMULATIVE_CONFIDENCE_COLLAPSE,
-    ConfidenceDecayTracker,
-)
-from agentwatch.circuit_breaker.loop_detector import AgentLoopError, LoopDetector
-from agentwatch.core.safety import DEFAULT_POLICY, RiskPattern, SafetyEngine
-from agentwatch.core.schema import ToolCallData
-from agentwatch.core.watcher import AgentWatchBlockedError, watch
 from panopti.contracts import (
     Contract,
     ContractRegistry,
     ContractViolationError,
-    Disallows,
     MaxFrequency,
     RequiresPrior,
 )
+from panopti.killswitch import EmergencyKillSwitch, EmergencyStopTriggered
+from panoptis.causality.decay import (
+    ConfidenceDecayTracker,
+)
+from panoptis.circuit_breaker.loop_detector import AgentLoopError, LoopDetector
+from panoptis.core.safety import DEFAULT_POLICY, RiskPattern, SafetyEngine
+from panoptis.core.schema import ToolCallData
+from panoptis.core.watcher import AgentWatchBlockedError, watch
+
+try:
+    from panoptis.contracts.streaming import StreamingContractEvaluator
+except (ImportError, ModuleNotFoundError):
+    StreamingContractEvaluator = Any  # type: ignore[misc,assignment]
 
 logger = logging.getLogger("panopti.guard")
 
@@ -49,6 +54,8 @@ class PanoptiGuard:
         self,
         critical_confidence_floor: float = 0.40,
         extra_patterns: list[RiskPattern] | None = None,
+        kill_switch: EmergencyKillSwitch | None = None,
+        streaming_evaluator: StreamingContractEvaluator | None = None,
     ) -> None:
         if extra_patterns:
             policy = replace(DEFAULT_POLICY, custom_patterns=list(extra_patterns))
@@ -58,14 +65,32 @@ class PanoptiGuard:
         self._loop_detector = LoopDetector(window_size=10, max_repeats=3, max_oscillations=2)
         self._contracts = ContractRegistry()
         self._confidence_tracker = ConfidenceDecayTracker(critical_floor=critical_confidence_floor)
+        self._kill_switch = kill_switch
+        self._streaming_evaluator = streaming_evaluator
+
+    @property
+    def streaming_evaluator(self) -> StreamingContractEvaluator | None:
+        """Attached streaming contract evaluator, if configured."""
+        return self._streaming_evaluator
+
+    @streaming_evaluator.setter
+    def streaming_evaluator(self, value: StreamingContractEvaluator | None) -> None:
+        self._streaming_evaluator = value
+
+    @property
+    def kill_switch(self) -> EmergencyKillSwitch | None:
+        """Attached emergency kill switch instance, if configured."""
+        return self._kill_switch
+
+    @kill_switch.setter
+    def kill_switch(self, value: EmergencyKillSwitch | None) -> None:
+        self._kill_switch = value
 
     def register_contract(self, contract: Contract) -> None:
         """Register a temporal or state invariant contract."""
         self._contracts.add(contract)
 
-    def record_execution(
-        self, tool_name: str, arguments: dict[str, Any] | None = None
-    ) -> None:
+    def record_execution(self, tool_name: str, arguments: dict[str, Any] | None = None) -> None:
         """Record successful tool execution in history for temporal contract tracking."""
         self._contracts.record_success(tool_name, arguments)
 
@@ -77,6 +102,10 @@ class PanoptiGuard:
     ) -> GuardDecision:
         """Evaluate a tool invocation against policies, contracts, decay, and loops."""
         args = arguments or {}
+
+        # 0. Emergency kill switch check
+        if self._kill_switch and self._kill_switch.is_tripped():
+            raise EmergencyStopTriggered(self._kill_switch.reason, self._kill_switch.tripped_at)
 
         # 1. Compounding confidence decay check
         if confidence is not None:

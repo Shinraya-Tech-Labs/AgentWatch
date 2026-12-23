@@ -7,11 +7,11 @@ JSON-RPC errors, tool execution errors, and DeclaredLink provenance.
 
 from __future__ import annotations
 
-from agentwatch.contracts.order import HappensBeforeGraph
-from agentwatch.events.model import EventKind, EventStatus
-from agentwatch.sensors.base import ListSink
-from agentwatch.sensors.mcp import MCPTap
-from agentwatch.sensors.otel import drafts_from_spans, spans_from_otlp_json
+from panoptis.contracts.order import HappensBeforeGraph
+from panoptis.events.model import EventKind, EventStatus
+from panoptis.sensors.base import ListSink
+from panoptis.sensors.mcp import MCPTap
+from panoptis.sensors.otel import drafts_from_spans, spans_from_otlp_json
 
 
 def events_of(engine, drafts):
@@ -177,7 +177,7 @@ def test_otel_genai_v2_span_events_choice_and_finish_reason(engine):
         "endTimeUnixNano": "1700000001000000000",
         "attributes": [
             {"key": "gen_ai.operation.name", "value": _val("generate_content")},
-            {"key": "gen_ai.request.model", "value": _val("gemini-1.5-pro")},
+            {"key": "gen_ai.request.model", "value": _val("gemini-4-argon")},
         ],
         "events": [
             {
