@@ -103,8 +103,6 @@ services:
     cap_drop: [ALL]
     environment:
       AGENTWATCH_API_URL: http://api:8000
-      # the server-side proxy attaches this key; the browser never sees it
-      AGENTWATCH_API_KEY: ${AGENTWATCH_API_KEY:?set AGENTWATCH_API_KEY in .env - see .env.example}
       NEXT_PUBLIC_API_URL: /api/v1
     ports:
       - "${AGENTWATCH_BIND_HOST:-127.0.0.1}:3000:3000"

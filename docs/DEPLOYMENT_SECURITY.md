@@ -9,7 +9,7 @@
 | postgres | `127.0.0.1:5432` only | `POSTGRES_PASSWORD` is **required** (no default) |
 | redis | `127.0.0.1:6379` only | `REDIS_PASSWORD` is **required**; Redis runs with `--requirepass` |
 | api | `${AGENTWATCH_BIND_HOST:-127.0.0.1}:8000` | `AGENTWATCH_API_KEY` is required |
-| frontend | `${AGENTWATCH_BIND_HOST:-127.0.0.1}:3000` | the server-side proxy attaches the API key |
+| frontend | `${AGENTWATCH_BIND_HOST:-127.0.0.1}:3000` | holds no credential; forwards caller headers to the API |
 | jaeger (`tracing` profile) | `127.0.0.1` only | n/a |
 
 Every container runs with `no-new-privileges`. The API, worker and frontend also drop all Linux capabilities and run as non-root users (see the Dockerfiles).

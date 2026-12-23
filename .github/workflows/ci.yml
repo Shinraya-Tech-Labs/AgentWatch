@@ -232,7 +232,7 @@ jobs:
   # ─── Compose smoke test ───────────────────────────────────────────────────
   # Builds and starts postgres + redis + api + frontend exactly as docker-compose.yml defines
   # them and checks the running stack: health, key enforcement, a v3 round trip on the
-  # Postgres store, and the frontend proxy attaching the key server-side. Building images
+  # Postgres store, and the frontend proxy forwarding only caller credentials. Building images
   # alone did not catch an API that could not start.
   compose-smoke:
     name: Compose Smoke Test
@@ -276,11 +276,11 @@ jobs:
           assert r.status_code == 200 and r.json()["accepted"] == len(body["observations"]), r.text
           runs = httpx.get(f"{base}/api/v3/runs", headers=key, timeout=60).json()["runs"]
           assert any(x["name"] == "compose-smoke" for x in runs), runs
-          # the frontend: its page renders, and its proxy reaches /api/v3 with the key attached
-          # (the browser sends none)
+          # the frontend: its page renders, and its proxy never attaches a server-side key
           ui = "http://localhost:3000"
           assert httpx.get(f"{ui}/", timeout=30).status_code == 200
-          proxied = httpx.get(f"{ui}/api/v3/runs", timeout=60)
+          assert httpx.get(f"{ui}/api/v3/runs", timeout=60).status_code == 401
+          proxied = httpx.get(f"{ui}/api/v3/runs", headers=key, timeout=60)
           assert proxied.status_code == 200, proxied.text
           assert any(x["name"] == "compose-smoke" for x in proxied.json()["runs"])
           # a payload over the 64 KB inline limit (stored as a blob), kept for after the restart

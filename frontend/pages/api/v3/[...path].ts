@@ -1,9 +1,9 @@
 /**
  * Runtime reverse proxy for /api/v3/* (PANOPTIS v3 API).
  *
- * Reads AGENTWATCH_API_URL at request time (not build time). When AGENTWATCH_API_KEY is
- * set in the frontend's server environment it is attached as X-Api-Key, so the browser
- * never holds the key.
+ * Reads AGENTWATCH_API_URL at request time (not build time). Forwards only the caller's
+ * own credentials upstream so the API decides authorization and tenant scope; the proxy
+ * never attaches a server-side operator key.
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -12,7 +12,9 @@ const API_BASE = (process.env.AGENTWATCH_API_URL ?? 'http://localhost:8000').rep
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const rawSegments = Array.isArray(req.query.path) ? req.query.path : [req.query.path ?? ''];
   if (rawSegments.some((s) => String(s).includes('..') || String(s).startsWith('/'))) {
-    return res.status(400).json({ error: 'invalid_path', detail: 'Path traversal is not permitted' });
+    return res
+      .status(400)
+      .json({ error: 'invalid_path', detail: 'Path traversal is not permitted' });
   }
   const path = rawSegments.map((s) => encodeURIComponent(String(s))).join('/');
   const { path: _drop, ...rest } = req.query;
@@ -25,8 +27,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const isRead = req.method === 'GET' || req.method === 'HEAD';
   const headers: Record<string, string> = {};
   if (!isRead) headers['content-type'] = 'application/json';
-  const key = process.env.AGENTWATCH_API_KEY ?? (req.headers['x-api-key'] as string | undefined);
-  if (key) headers['x-api-key'] = key;
+  // Forward only the caller's credentials; never inject a server-side key.
+  for (const h of ['authorization', 'x-api-key', 'x-tenant-id']) {
+    const v = req.headers[h];
+    if (typeof v === 'string' && v) headers[h] = v;
+  }
   try {
     const upstreamRes = await fetch(upstream, {
       method: req.method ?? 'GET',

@@ -22,8 +22,8 @@ export class ApiError extends Error {
 }
 
 export async function v3<T>(path: string, init?: RequestInit): Promise<T> {
-  // the signed-in key (local mode, or a direct API connection); behind the Compose proxy the
-  // server attaches its own and the browser holds none
+  // Sends the signed-in caller's key (local mode or explicit sign-in); the proxy never
+  // injects a server-side credential.
   // (a stale local key is refreshed once, as on every other page)
   let res: Response;
   try {
