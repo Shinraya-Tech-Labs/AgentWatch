@@ -61,15 +61,15 @@
       "contributions": 11
     },
     {
-      "login": "prachishelke1312",
-      "avatar_url": "https://github.com/prachishelke1312.png",
-      "html_url": "https://github.com/prachishelke1312",
-      "contributions": 9
-    },
-    {
       "login": "shreyansh52-cyber",
       "avatar_url": "https://github.com/shreyansh52-cyber.png",
       "html_url": "https://github.com/shreyansh52-cyber",
+      "contributions": 9
+    },
+    {
+      "login": "prachishelke1312",
+      "avatar_url": "https://github.com/prachishelke1312.png",
+      "html_url": "https://github.com/prachishelke1312",
       "contributions": 9
     },
     {
@@ -313,6 +313,6 @@
       "contributions": 1
     }
   ],
-  "updated_at": "2026-12-21T04:56:00Z",
+  "updated_at": "2026-12-23T05:34:53Z",
   "total": 52
 }
