@@ -200,6 +200,7 @@ command: panoptis evidence proof
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help="the record's observation id"
     param output kind=TyperOption type=path required=False default=None flags=--output,-o help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
@@ -221,6 +222,7 @@ command: panoptis evidence show
     short_help: 
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis evidence verify
     help: Verify the hash chain, Merkle roots, envelopes and index of all sealed evidence.
@@ -552,6 +554,7 @@ command: panoptis protect evidence proof
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help="the record's observation id"
     param output kind=TyperOption type=path required=False default=None flags=--output,-o help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis protect evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
@@ -573,6 +576,7 @@ command: panoptis protect evidence show
     short_help: 
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis protect evidence verify
     help: Verify the hash chain, Merkle roots, envelopes and index of all sealed evidence.
