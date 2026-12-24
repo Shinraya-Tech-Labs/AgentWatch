@@ -32,6 +32,9 @@ def _attest_report(rest: list[str]) -> int:
     from panopti.reports import REPORT_FORMATS, SealReportError, export_report
 
     usage = "Usage: panopti attest report <seal_file.json> [--format md|html] [--output <path>]"
+    if any(arg in ("-h", "--help") for arg in rest):
+        print(usage)
+        return 0
     seal_path: str | None = None
     fmt = "md"
     output: str | None = None
@@ -117,6 +120,9 @@ def main(args: list[str] | None = None) -> Any:
             print("For all core PANOPTIS commands, pass standard subcommands.\n")
 
     if argv and argv[0] == "demo":
+        if any(a in ("-h", "--help") for a in argv[1:]):
+            print("Usage: panopti demo [--fast] [--no-color] [--theme <name>] [--kill-file <path>]")
+            return 0
         from panopti.demo import run_interactive_demo
 
         fast = "--fast" in argv
@@ -134,6 +140,9 @@ def main(args: list[str] | None = None) -> Any:
         return run_interactive_demo(fast=fast, no_color=no_color, theme=theme, kill_file=kill_file)
 
     if argv and argv[0] == "doctor":
+        if any(a in ("-h", "--help") for a in argv[1:]):
+            print("Usage: panopti doctor")
+            return 0
         from panopti.doctor import format_doctor_report, run_diagnostics
 
         diag = run_diagnostics()
@@ -165,6 +174,9 @@ def main(args: list[str] | None = None) -> Any:
         return 0
 
     if argv and argv[0] in ("top", "live"):
+        if any(a in ("-h", "--help") for a in argv[1:]):
+            print("Usage: panopti top / live [--profile <name>] [--cooldown <s>] [--max-failures <n>]")
+            return 0
         from panopti.presets.profiles import get_profile
         from panoptis.circuit_breaker import CircuitBreaker, CircuitThresholds
 
@@ -205,6 +217,11 @@ def main(args: list[str] | None = None) -> Any:
 
     # "court" is the old name of "witness", kept so existing scripts keep working
     if argv and argv[0] in ("witness", "court"):
+        if len(argv) >= 2 and argv[1] == "verify" and any(
+            a in ("-h", "--help") for a in argv[2:]
+        ):
+            print("Usage: panopti witness verify <proof_file.json>")
+            return 0
         if len(argv) >= 3 and argv[1] == "verify":
             filepath = argv[2]
             try:
@@ -230,6 +247,14 @@ def main(args: list[str] | None = None) -> Any:
         return 1
 
     if argv and argv[0] == "attest":
+        if len(argv) >= 2 and argv[1] in ("verify", "report") and any(
+            a in ("-h", "--help") for a in argv[2:]
+        ):
+            if argv[1] == "verify":
+                print("Usage: panopti attest verify <seal_file.json> [--key <secret_key>]")
+            else:
+                print("Usage: panopti attest report <seal_file.json> [--format md|html] [--output <path>]")
+            return 0
         if len(argv) >= 2 and argv[1] == "report":
             return _attest_report(argv[2:])
         if len(argv) >= 3 and argv[1] == "verify":
@@ -267,6 +292,9 @@ def main(args: list[str] | None = None) -> Any:
         return 1
 
     if argv and argv[0] == "replay":
+        if any(a in ("-h", "--help") for a in argv[1:]):
+            print("Usage: panopti replay <tape_file.json>")
+            return 0
         if len(argv) >= 2:
             filepath = argv[1]
             try:
@@ -289,6 +317,9 @@ def main(args: list[str] | None = None) -> Any:
         return 1
 
     if argv and argv[0] == "synth":
+        if any(a in ("-h", "--help") for a in argv[1:]):
+            print("Usage: panopti synth <trace_file.json>")
+            return 0
         if len(argv) >= 2:
             filepath = argv[1]
             try:
