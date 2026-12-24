@@ -139,7 +139,7 @@ def main(args: list[str] | None = None) -> Any:
         diag = run_diagnostics()
         print_banner()
         print(format_doctor_report(diag))
-        return 0
+        return 0 if diag.get("status") == "healthy" else 1
 
     if argv and argv[0] == "bench":
         usage = "Usage: panopti bench [--iterations <n>]  (default 10000)"

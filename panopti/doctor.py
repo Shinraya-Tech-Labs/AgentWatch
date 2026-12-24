@@ -35,6 +35,8 @@ def run_diagnostics() -> dict[str, Any]:
             "loop_detector": "active" if loop_ok else "missing",
             "registered_contracts": len(guard_inst._contracts._contracts),
         }
+        if not (engine_ok and loop_ok):
+            results["status"] = "degraded"
     except Exception as e:
         results["components"]["guard"] = {"status": "error", "error": str(e)}
         results["status"] = "degraded"
@@ -50,18 +52,23 @@ def run_diagnostics() -> dict[str, Any]:
             "merkle_verification": "verified" if valid else "failed",
             "error": err,
         }
+        if not valid:
+            results["status"] = "degraded"
     except Exception as e:
         results["components"]["witness"] = {"status": "error", "error": str(e)}
         results["status"] = "degraded"
 
     # 3. Storage Layer Check
     try:
+        from panoptis.storage import store as storage_store
+
         results["components"]["storage"] = {
             "status": "ok",
-            "engine": "available",
+            "module": storage_store.__name__,
         }
     except Exception as e:
-        results["components"]["storage"] = {"status": "info", "message": str(e)}
+        results["components"]["storage"] = {"status": "error", "error": str(e)}
+        results["status"] = "degraded"
 
     return results
 
@@ -77,6 +84,7 @@ def format_doctor_report(diag: dict[str, Any]) -> str:
         "Subsystem Status:",
     ]
 
+    failing: list[str] = []
     for comp, info in diag.get("components", {}).items():
         st = info.get("status", "unknown").upper()
         icon = "✅" if st == "OK" else ("⚠️" if st == "WARN" else "❌")
@@ -84,7 +92,13 @@ def format_doctor_report(diag: dict[str, Any]) -> str:
         for k, v in info.items():
             if k != "status":
                 lines.append(f"     • {k}: {v}")
+        if st != "OK":
+            failing.append(comp)
 
     lines.append("==================================================")
-    lines.append("All pre-execution interceptors and forensic witnesses operational.")
+    if diag.get("status") == "healthy":
+        lines.append("All pre-execution interceptors and forensic witnesses operational.")
+    else:
+        detail = ", ".join(failing) if failing else "unknown component"
+        lines.append(f"Diagnostics degraded — check failing component(s): {detail}.")
     return "\n".join(lines)
