@@ -6,6 +6,7 @@ import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode 
 
 import { switchProfile, tryLocalSignIn, useProfiles } from '../../lib/local';
 import { ApiError, STALE_LOCAL_KEY, useApiKey, useStatus } from '../../lib/protect/client';
+import { useControlStream } from '../../lib/protect/useControlStream';
 
 export const PRIMARY_VIEWS = [
   { href: '/', label: 'Home' },
@@ -163,6 +164,11 @@ export function Chrome({
   const [menu, setMenu] = useState(false);
   const status = useStatus();
   const { active } = useProfiles();
+  useControlStream();
+  const isGlobalKill = status.data?.killed === true;
+  const isLocalSentinelOnly =
+    !isGlobalKill && (status.data?.local_killed === true || status.data?.sentinel_active === true);
+  const showEmergencyBanner = isGlobalKill || isLocalSentinelOnly;
   return (
     <div className="min-h-screen text-zinc-100">
       <Head>
@@ -228,13 +234,19 @@ export function Chrome({
           </div>
         ) : null}
       </header>
-      {status.data?.killed ? (
+      {showEmergencyBanner ? (
         <div
           role="alert"
           className="border-b border-rose-400/40 bg-rose-600/30 px-4 py-2.5 text-center text-sm font-medium text-rose-50 backdrop-blur"
         >
-          EMERGENCY STOP ACTIVE — every protected tool call is blocked.{' '}
-          {status.data.kill_reason ? `Reason: ${status.data.kill_reason}` : ''}
+          {isGlobalKill
+            ? 'EMERGENCY STOP ACTIVE — every protected tool call is blocked.'
+            : 'API HOST SENTINEL ACTIVE — protected tool calls on this host are blocked.'}
+          {status.data?.kill_actor ? ` Tripped by ${status.data.kill_actor}.` : ''}
+          {status.data?.kill_reason ? ` Reason: ${status.data.kill_reason}` : ''}{' '}
+          <Link href="/security/controls" className="underline hover:text-white">
+            Manage controls
+          </Link>
         </div>
       ) : null}
       {active?.sample_data ? (
