@@ -48,3 +48,25 @@ def test_cli_tenant_scoped_commands_do_not_mix_tenants(tmp_path, sink):
     r = runner.invoke(app, ["runs", "--store", url, "--json"])
     assert r.exit_code == 0, r.output
     assert "acme-run" not in r.output and "globex-run" not in r.output
+
+
+def test_cli_evidence_show_and_proof_accept_tenant(tmp_path, sink):
+    url = f"sqlite:///{(tmp_path / 'evidence.db').as_posix()}"
+    store = Store(url)
+    _ingest(store, sink, "acme", 1)
+    obs_id = store.observations(tenant_id="acme")[0].obs_id
+    store.seal_all("acme")
+    store.close()
+
+    runner = CliRunner()
+    for command in ("show", "proof"):
+        r = runner.invoke(
+            app,
+            ["evidence", command, obs_id, "--store", url, "--tenant", "acme"],
+        )
+        assert r.exit_code == 0, r.output
+        assert obs_id in r.output
+
+        default_tenant = runner.invoke(app, ["evidence", command, obs_id, "--store", url])
+        assert default_tenant.exit_code != 0
+        assert "not found" in default_tenant.output or "unknown or not sealed yet" in default_tenant.output

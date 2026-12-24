@@ -1076,11 +1076,12 @@ def evidence_proof(
     obs_id: str = typer.Argument(..., help="the record's observation id"),
     store: str | None = STORE_OPTION,
     output: Path | None = typer.Option(None, "--output", "-o"),
+    tenant: str = typer.Option("default", "--tenant", help="tenant that owns the observation"),
 ) -> None:
     """The inclusion proof of one sealed record (verify with verifier.py --proof)."""
     from panoptis.storage.store import Store
 
-    proof = Store(store).inclusion_proof(obs_id)
+    proof = Store(store).inclusion_proof(obs_id, tenant_id=tenant)
     if proof is None:
         _fail(f"{obs_id} is unknown or not sealed yet")
     if output:
@@ -1149,19 +1150,23 @@ def evidence_erase_subject(
 
 @evidence_app.command("show")
 @_guard
-def evidence_show(obs_id: str = typer.Argument(...), store: str | None = STORE_OPTION) -> None:
+def evidence_show(
+    obs_id: str = typer.Argument(...),
+    store: str | None = STORE_OPTION,
+    tenant: str = typer.Option("default", "--tenant", help="tenant that owns the observation"),
+) -> None:
     """Show a raw observation exactly as stored, with its inclusion proof."""
     from panoptis.storage.store import Store
 
     st = Store(store)
-    obs = st.get_observation(obs_id, tenant_id="default")
+    obs = st.get_observation(obs_id, tenant_id=tenant)
     if obs is None:
         _fail("observation not found")
         return
     _out(
         {
             "observation": obs.to_dict(),
-            "inclusion_proof": st.inclusion_proof(obs_id, tenant_id="default"),
+            "inclusion_proof": st.inclusion_proof(obs_id, tenant_id=tenant),
         }
     )
 
