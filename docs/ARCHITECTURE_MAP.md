@@ -53,6 +53,7 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 
 | Module | Lines | Test files | Category | Purpose / evidence |
 |---|---|---|---|---|
+| `panopti.approval` | 75 | 1 | experimental | interactive terminal HITL approval gate with timeout and call-hash binding |
 | `panopti.court` | 5 | 1 | deprecated shim | old import path of `panopti.witness`, kept so existing imports keep working |
 | `panoptis.adapters.base` | 62 | 1 | internal | base class of the observation adapters |
 | `panoptis.consensus` | 15 | 1 | experimental | exports the consensus prototype; no runtime entry point |
