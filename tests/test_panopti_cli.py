@@ -106,3 +106,12 @@ def test_cli_synth(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr().out
     assert "SYNTHESIS COMPLETED" in captured
     assert "REPETITIVE_HAMMERING" in captured
+
+
+def test_cli_demo_kill_file_requires_value(capsys: pytest.CaptureFixture[str]) -> None:
+    """panopti demo --kill-file without a path or followed by a demo option exits 2."""
+    for args in (["demo", "--kill-file"], ["demo", "--kill-file", "--no-color"]):
+        ret = main(args)
+        assert ret == 2
+        captured = capsys.readouterr()
+        assert "Error: --kill-file needs a value" in captured.err

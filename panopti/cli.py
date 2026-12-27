@@ -129,8 +129,11 @@ def main(args: list[str] | None = None) -> Any:
         kill_file: str | None = None
         if "--kill-file" in argv:
             k_idx = argv.index("--kill-file")
-            if k_idx + 1 < len(argv):
-                kill_file = argv[k_idx + 1]
+            demo_options = {"--fast", "--no-color", "--theme", "--kill-file", "-h", "--help"}
+            if k_idx + 1 >= len(argv) or not argv[k_idx + 1].strip() or argv[k_idx + 1] in demo_options:
+                print("Error: --kill-file needs a value", file=sys.stderr)
+                return 2
+            kill_file = argv[k_idx + 1]
         return run_interactive_demo(fast=fast, no_color=no_color, theme=theme, kill_file=kill_file)
 
     if argv and argv[0] == "doctor":
