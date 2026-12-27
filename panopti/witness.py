@@ -107,13 +107,41 @@ class WitnessChain:
         Returns:
             (valid: bool, error_message: str | None)
         """
-        entries_data = proof.get("entries", [])
+        if not isinstance(proof, dict):
+            return False, "Invalid proof: expected a mapping"
+
+        if "entries" not in proof or not isinstance(proof["entries"], list):
+            return False, "Invalid proof: 'entries' must be a list"
+
+        entries_data = proof["entries"]
+
+        if "entry_count" in proof:
+            entry_count = proof["entry_count"]
+            if (
+                isinstance(entry_count, bool)
+                or not isinstance(entry_count, int)
+                or entry_count != len(entries_data)
+            ):
+                return (
+                    False,
+                    f"Entry count mismatch: claimed {entry_count!r}, actual {len(entries_data)}",
+                )
+
         if not entries_data:
+            claimed_root = proof.get("root_hash")
+            if claimed_root != cls.GENESIS_HASH:
+                return (
+                    False,
+                    f"Root hash mismatch for empty chain: expected {cls.GENESIS_HASH[:12]}..., claimed {str(claimed_root)[:12]}...",
+                )
             return True, None
 
         expected_parent = cls.GENESIS_HASH
 
         for idx, entry_dict in enumerate(entries_data):
+            if not isinstance(entry_dict, dict):
+                return False, f"Invalid entry at index {idx}: expected a mapping"
+
             step = entry_dict.get("step")
             ts = entry_dict.get("timestamp")
             actor = entry_dict.get("actor")
@@ -125,7 +153,7 @@ class WitnessChain:
             if parent_hash != expected_parent:
                 return (
                     False,
-                    f"Chain break at step {step}: expected parent {expected_parent[:12]}..., got {parent_hash[:12]}...",
+                    f"Chain break at step {step}: expected parent {expected_parent[:12]}..., got {str(parent_hash)[:12]}...",
                 )
 
             header = f"{step}:{ts}:{actor}:{action}:{payload_hash}:{parent_hash}"
@@ -134,7 +162,7 @@ class WitnessChain:
             if computed_hash != claimed_hash:
                 return (
                     False,
-                    f"Hash mismatch at step {step}: computed {computed_hash[:12]}..., claimed {claimed_hash[:12]}...",
+                    f"Hash mismatch at step {step}: computed {computed_hash[:12]}..., claimed {str(claimed_hash)[:12]}...",
                 )
 
             expected_parent = claimed_hash
@@ -143,7 +171,7 @@ class WitnessChain:
         if claimed_root != expected_parent:
             return (
                 False,
-                f"Root hash mismatch: expected {expected_parent[:12]}..., claimed {claimed_root[:12]}...",
+                f"Root hash mismatch: expected {expected_parent[:12]}..., claimed {str(claimed_root)[:12]}...",
             )
 
         return True, None

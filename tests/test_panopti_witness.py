@@ -64,3 +64,51 @@ def test_the_old_court_import_path_still_works():
 
     assert court.WitnessChain is witness.WitnessChain
     assert court.WitnessEntry is witness.WitnessEntry
+
+
+def test_witness_chain_rejects_forged_empty_proof_and_entry_count_mismatch() -> None:
+    """Empty proofs must match GENESIS_HASH and entry_count must match len(entries)."""
+    # Genuine empty chain is valid
+    empty_chain = WitnessChain("session-empty")
+    valid, err = WitnessChain.verify_proof(empty_chain.export_proof())
+    assert valid is True
+    assert err is None
+
+    # Forged empty proof with arbitrary root_hash or missing root_hash is rejected
+    for forged in (
+        {"entries": [], "root_hash": "f" * 64, "entry_count": 0},
+        {"entries": []},
+        {},
+        {"entries": [], "root_hash": WitnessChain.GENESIS_HASH, "entry_count": 5},
+    ):
+        valid, err = WitnessChain.verify_proof(forged)
+        assert valid is False
+        assert err is not None
+
+    # Non-empty proof with mismatched entry_count is rejected
+    chain = WitnessChain("session-count")
+    chain.record("agent", "act", {"k": "v"})
+    proof = chain.export_proof()
+    proof["entry_count"] = 99
+    valid, err = WitnessChain.verify_proof(proof)
+    assert valid is False
+    assert "Entry count mismatch" in (err or "")
+
+    # Malformed proof types return (False, reason) without raising
+    for bad in (None, [], "bad", {"entries": "not-a-list"}, {"entries": [123]}):
+        valid, err = WitnessChain.verify_proof(bad)  # type: ignore[arg-type]
+        assert valid is False
+        assert err is not None
+
+
+def test_cli_witness_verify_rejects_forged_empty_proof(tmp_path) -> None:
+    """panopti witness verify exits 1 on forged empty proof."""
+    import json
+    from panopti.cli import main
+
+    proof_path = tmp_path / "forged.json"
+    proof_path.write_text(
+        json.dumps({"entries": [], "root_hash": "a" * 64, "entry_count": 0}),
+        encoding="utf-8",
+    )
+    assert main(["witness", "verify", str(proof_path)]) == 1
