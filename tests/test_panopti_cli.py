@@ -106,3 +106,34 @@ def test_cli_synth(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr().out
     assert "SYNTHESIS COMPLETED" in captured
     assert "REPETITIVE_HAMMERING" in captured
+
+
+def test_cli_attest_report_refuses_to_overwrite_input_seal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """panopti attest report refuses to overwrite the input seal (direct, symlink, hardlink)."""
+    from panopti.attest import AttestationEngine
+
+    seal = AttestationEngine.create_seal(
+        "session-899", [], secret_key=b"test-secret-key-for-attest-report-899"
+    )
+    seal_path = tmp_path / "seal.json"
+    seal_path.write_text(json.dumps(seal.to_dict()), encoding="utf-8")
+    original_bytes = seal_path.read_bytes()
+
+    symlink_path = tmp_path / "seal-link.json"
+    symlink_path.symlink_to(seal_path)
+    hardlink_path = tmp_path / "seal-hard.json"
+    hardlink_path.hardlink_to(seal_path)
+
+    for target in (seal_path, symlink_path, hardlink_path):
+        ret = main(["attest", "report", str(seal_path), "--output", str(target)])
+        assert ret == 1
+        captured = capsys.readouterr()
+        assert "refusing to overwrite" in captured.err
+        assert seal_path.read_bytes() == original_bytes
+
+    out_md = tmp_path / "report.md"
+    assert main(["attest", "report", str(seal_path), "--output", str(out_md)]) == 0
+    assert out_md.exists()
+    assert seal_path.read_bytes() == original_bytes

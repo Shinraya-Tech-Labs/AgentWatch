@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -70,6 +71,16 @@ def _attest_report(rest: list[str]) -> int:
     if output is None:
         sys.stdout.write(report)
         return 0
+    try:
+        is_same = os.path.exists(output) and os.path.samefile(seal_path, output)
+    except OSError:
+        is_same = os.path.realpath(seal_path) == os.path.realpath(output)
+    if is_same:
+        print(
+            f"Error: output path '{output}' refers to the input seal file '{seal_path}'; refusing to overwrite.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         with open(output, "w", encoding="utf-8", newline="\n") as f:
             f.write(report)
