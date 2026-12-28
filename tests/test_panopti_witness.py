@@ -64,3 +64,40 @@ def test_the_old_court_import_path_still_works():
 
     assert court.WitnessChain is witness.WitnessChain
     assert court.WitnessEntry is witness.WitnessEntry
+
+
+def test_witness_chain_valid_empty_proof() -> None:
+    proof = WitnessChain("empty-session").export_proof()
+    valid, err = WitnessChain.verify_proof(proof)
+    assert valid is True
+    assert err is None
+
+
+def test_witness_chain_rejects_forged_empty_proof() -> None:
+    forged = {
+        "version": "1.0",
+        "session_id": "forged",
+        "root_hash": "f" * 64,
+        "entry_count": 0,
+        "entries": [],
+    }
+    valid, err = WitnessChain.verify_proof(forged)
+    assert valid is False
+    assert "Root hash mismatch" in (err or "")
+
+
+def test_witness_chain_rejects_tampered_entry_count() -> None:
+    chain = WitnessChain("demo")
+    chain.record("agent", "read_file", {"path": "README.md"})
+    proof = chain.export_proof()
+    proof["entry_count"] = 99
+    valid, err = WitnessChain.verify_proof(proof)
+    assert valid is False
+    assert "Entry count mismatch" in (err or "")
+
+
+def test_witness_chain_rejects_malformed_proof_and_entries() -> None:
+    assert WitnessChain.verify_proof(["not", "a", "dict"])[0] is False  # type: ignore[arg-type]
+    assert WitnessChain.verify_proof({"entries": "bad", "root_hash": "0" * 64})[0] is False
+    assert WitnessChain.verify_proof({"entries": ["bad"], "root_hash": "0" * 64})[0] is False
+    assert WitnessChain.verify_proof({"entries": [{"parent_hash": 123, "entry_hash": "a"}], "root_hash": "a"})[0] is False

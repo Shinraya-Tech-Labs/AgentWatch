@@ -107,13 +107,39 @@ class WitnessChain:
         Returns:
             (valid: bool, error_message: str | None)
         """
-        entries_data = proof.get("entries", [])
+        if not isinstance(proof, dict):
+            return False, "Malformed proof: expected JSON object"
+
+        entries_data = proof.get("entries")
+        if not isinstance(entries_data, list):
+            return False, "Malformed proof: 'entries' must be a list"
+
+        if "entry_count" in proof:
+            entry_count = proof["entry_count"]
+            if isinstance(entry_count, bool) or not isinstance(entry_count, int) or entry_count != len(entries_data):
+                return (
+                    False,
+                    f"Entry count mismatch: expected {len(entries_data)}, got {entry_count}",
+                )
+
+        claimed_root = proof.get("root_hash")
+        if not isinstance(claimed_root, str):
+            return False, "Malformed proof: 'root_hash' must be a string"
+
         if not entries_data:
+            if claimed_root != cls.GENESIS_HASH:
+                return (
+                    False,
+                    f"Root hash mismatch: expected {cls.GENESIS_HASH[:12]}..., claimed {claimed_root[:12]}...",
+                )
             return True, None
 
         expected_parent = cls.GENESIS_HASH
 
         for idx, entry_dict in enumerate(entries_data):
+            if not isinstance(entry_dict, dict):
+                return False, f"Malformed entry at index {idx}: expected dict"
+
             step = entry_dict.get("step")
             ts = entry_dict.get("timestamp")
             actor = entry_dict.get("actor")
@@ -121,6 +147,9 @@ class WitnessChain:
             payload_hash = entry_dict.get("payload_hash")
             parent_hash = entry_dict.get("parent_hash")
             claimed_hash = entry_dict.get("entry_hash")
+
+            if not isinstance(parent_hash, str) or not isinstance(claimed_hash, str):
+                return False, f"Malformed entry at index {idx}: hash fields must be strings"
 
             if parent_hash != expected_parent:
                 return (
@@ -139,7 +168,6 @@ class WitnessChain:
 
             expected_parent = claimed_hash
 
-        claimed_root = proof.get("root_hash")
         if claimed_root != expected_parent:
             return (
                 False,
