@@ -1103,7 +1103,7 @@ def evidence_seal(
 @evidence_app.command("purge")
 @_guard
 def evidence_purge(
-    older_than_days: int = typer.Option(..., "--older-than-days"),
+    older_than_days: int = typer.Option(..., "--older-than-days", min=1),
     reason: str = typer.Option(..., "--reason"),
     yes: bool = typer.Option(False, "--yes"),
     store: str | None = STORE_OPTION,
