@@ -107,6 +107,7 @@ def test_cli_synth(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "SYNTHESIS COMPLETED" in captured
     assert "REPETITIVE_HAMMERING" in captured
 
+
 def test_cli_attest_verify_key_before_and_after_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

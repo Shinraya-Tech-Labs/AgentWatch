@@ -283,8 +283,7 @@ def main(args: list[str] | None = None) -> Any:
         print("Usage: panopti attest verify <seal_file.json> [--key <secret_key>]")
         print("       panopti attest report <seal_file.json> [--format md|html] [--output <path>]")
         return 1
-    
-        
+
     if argv and argv[0] == "replay":
         if len(argv) >= 2:
             filepath = argv[1]
