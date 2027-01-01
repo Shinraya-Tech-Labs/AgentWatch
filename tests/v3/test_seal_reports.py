@@ -163,6 +163,52 @@ def test_cli_output_file(
     assert str(out_file) in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("fmt", ["md", "html"])
+@pytest.mark.parametrize("alias", ["same", "relative", "symlink", "hardlink"])
+def test_cli_rejects_output_aliasing_seal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fmt: str,
+    alias: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    seal = _write(tmp_path, _seal())
+    before = seal.read_bytes()
+    output = seal.name
+    if alias == "relative":
+        output = "./seal.json"
+    elif alias in ("symlink", "hardlink"):
+        link = tmp_path / f"report.{fmt}"
+        try:
+            if alias == "symlink":
+                link.symlink_to(seal)
+            else:
+                link.hardlink_to(seal)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"{alias} unavailable: {exc}")
+        output = str(link)
+
+    assert main(["attest", "report", seal.name, "-f", fmt, "--output", output]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Error: output file must differ from the input seal.\n"
+    assert captured.out == ""
+    assert seal.read_bytes() == before
+
+
+def test_cli_replaces_existing_report(tmp_path: Path) -> None:
+    data = _seal()
+    seal = _write(tmp_path, data)
+    before = seal.read_bytes()
+    report = tmp_path / "report.md"
+    expected = export_report(data, "md").encode("utf-8")
+    report.write_bytes(expected + b"stale content")
+
+    assert main(["attest", "report", str(seal), "-o", str(report)]) == 0
+    assert report.read_bytes() == expected
+    assert seal.read_bytes() == before
+
+
 def test_cli_bad_format_returns_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     seal_file = _write(tmp_path, _seal())
     assert main(["attest", "report", str(seal_file), "--format", "pdf"]) == 1

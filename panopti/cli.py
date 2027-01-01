@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -61,6 +63,7 @@ def _attest_report(rest: list[str]) -> int:
         return 1
     try:
         with open(seal_path, encoding="utf-8") as f:
+            seal_stat = os.fstat(f.fileno())
             seal_data = json.load(f)
         report = export_report(seal_data, fmt)
     except (OSError, ValueError) as e:  # ValueError covers bad JSON and SealReportError
@@ -71,7 +74,14 @@ def _attest_report(rest: list[str]) -> int:
         sys.stdout.write(report)
         return 0
     try:
-        with open(output, "w", encoding="utf-8", newline="\n") as f:
+        # Open without truncating so we can check the file we will actually write.
+        with open(output, "a", encoding="utf-8", newline="\n") as f:
+            output_stat = os.fstat(f.fileno())
+            if os.path.samestat(seal_stat, output_stat):
+                print("Error: output file must differ from the input seal.", file=sys.stderr)
+                return 1
+            if stat.S_ISREG(output_stat.st_mode):
+                f.truncate(0)
             f.write(report)
     except OSError as e:
         print(f"Error writing report: {e}", file=sys.stderr)
