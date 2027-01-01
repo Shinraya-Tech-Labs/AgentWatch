@@ -170,21 +170,37 @@ class GitCheckpointer:
     async def current_commit(self) -> str:
         return await self._run_git("rev-parse", "HEAD")
 
+    async def _top_stash_hash(self) -> str | None:
+        stash_list = await self._run_git("stash", "list", "-n", "1", "--format=%H")
+        return stash_list.splitlines()[0].strip() if stash_list.strip() else None
+
     async def stash(self, message: str) -> str | None:
         """Stash current changes. Returns stash ref or None if nothing to stash."""
         status = await self._run_git("status", "--porcelain")
         if not status:
             return None  # Nothing to stash
 
+        before_top = await self._top_stash_hash()
         await self._run_git("stash", "push", "-m", message)
-        stash_list = await self._run_git("stash", "list", "--format=%H %s")
-        if stash_list:
-            return stash_list.split()[0]  # Return stash commit hash
-        return None
+        after_top = await self._top_stash_hash()
+        if not after_top or after_top == before_top:
+            return None
+        return after_top
 
     async def restore_stash(self, stash_ref: str) -> None:
-        """Restore a specific stash."""
-        await self._run_git("stash", "pop")
+        """Restore a specific stash by commit hash or stash@{N} reference."""
+        stash_list = await self._run_git("stash", "list", "--format=%H %gd")
+        target_selector: str | None = None
+        for line in stash_list.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and stash_ref in (parts[0], parts[1]):
+                target_selector = parts[1]
+                break
+
+        if target_selector is None:
+            raise RuntimeError(f"Stash not found: {stash_ref}")
+
+        await self._run_git("stash", "pop", target_selector)
 
     async def create_checkpoint_branch(self, checkpoint_id: str) -> str:
         """Create a branch at current HEAD for the checkpoint."""
