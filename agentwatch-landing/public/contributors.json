@@ -37,9 +37,9 @@
       "contributions": 22
     },
     {
-      "login": "anshul23102",
-      "avatar_url": "https://github.com/anshul23102.png",
-      "html_url": "https://github.com/anshul23102",
+      "login": "DebasmitaBose0",
+      "avatar_url": "https://github.com/DebasmitaBose0.png",
+      "html_url": "https://github.com/DebasmitaBose0",
       "contributions": 17
     },
     {
@@ -49,9 +49,9 @@
       "contributions": 17
     },
     {
-      "login": "DebasmitaBose0",
-      "avatar_url": "https://github.com/DebasmitaBose0.png",
-      "html_url": "https://github.com/DebasmitaBose0",
+      "login": "anshul23102",
+      "avatar_url": "https://github.com/anshul23102.png",
+      "html_url": "https://github.com/anshul23102",
       "contributions": 17
     },
     {
@@ -61,15 +61,15 @@
       "contributions": 11
     },
     {
-      "login": "shreyansh52-cyber",
-      "avatar_url": "https://github.com/shreyansh52-cyber.png",
-      "html_url": "https://github.com/shreyansh52-cyber",
-      "contributions": 9
-    },
-    {
       "login": "prachishelke1312",
       "avatar_url": "https://github.com/prachishelke1312.png",
       "html_url": "https://github.com/prachishelke1312",
+      "contributions": 9
+    },
+    {
+      "login": "shreyansh52-cyber",
+      "avatar_url": "https://github.com/shreyansh52-cyber.png",
+      "html_url": "https://github.com/shreyansh52-cyber",
       "contributions": 9
     },
     {
@@ -85,15 +85,9 @@
       "contributions": 7
     },
     {
-      "login": "hinokamiyori",
-      "avatar_url": "https://github.com/hinokamiyori.png",
-      "html_url": "https://github.com/hinokamiyori",
-      "contributions": 5
-    },
-    {
-      "login": "MayurKharat0390",
-      "avatar_url": "https://github.com/MayurKharat0390.png",
-      "html_url": "https://github.com/MayurKharat0390",
+      "login": "chanchall26",
+      "avatar_url": "https://github.com/chanchall26.png",
+      "html_url": "https://github.com/chanchall26",
       "contributions": 5
     },
     {
@@ -103,9 +97,21 @@
       "contributions": 5
     },
     {
-      "login": "chanchall26",
-      "avatar_url": "https://github.com/chanchall26.png",
-      "html_url": "https://github.com/chanchall26",
+      "login": "YoddhaX",
+      "avatar_url": "https://github.com/YoddhaX.png",
+      "html_url": "https://github.com/YoddhaX",
+      "contributions": 5
+    },
+    {
+      "login": "MayurKharat0390",
+      "avatar_url": "https://github.com/MayurKharat0390.png",
+      "html_url": "https://github.com/MayurKharat0390",
+      "contributions": 5
+    },
+    {
+      "login": "hinokamiyori",
+      "avatar_url": "https://github.com/hinokamiyori.png",
+      "html_url": "https://github.com/hinokamiyori",
       "contributions": 5
     },
     {
@@ -121,10 +127,22 @@
       "contributions": 4
     },
     {
+      "login": "gaurika-analyst",
+      "avatar_url": "https://github.com/gaurika-analyst.png",
+      "html_url": "https://github.com/gaurika-analyst",
+      "contributions": 4
+    },
+    {
       "login": "lakshyajain-dev",
       "avatar_url": "https://github.com/lakshyajain-dev.png",
       "html_url": "https://github.com/lakshyajain-dev",
       "contributions": 4
+    },
+    {
+      "login": "srikar-naidu",
+      "avatar_url": "https://github.com/srikar-naidu.png",
+      "html_url": "https://github.com/srikar-naidu",
+      "contributions": 3
     },
     {
       "login": "Human-Gechi",
@@ -148,6 +166,12 @@
       "login": "harika880",
       "avatar_url": "https://github.com/harika880.png",
       "html_url": "https://github.com/harika880",
+      "contributions": 2
+    },
+    {
+      "login": "granthx",
+      "avatar_url": "https://github.com/granthx.png",
+      "html_url": "https://github.com/granthx",
       "contributions": 2
     },
     {
@@ -217,6 +241,12 @@
       "contributions": 1
     },
     {
+      "login": "SatyamTech-PRO",
+      "avatar_url": "https://github.com/SatyamTech-PRO.png",
+      "html_url": "https://github.com/SatyamTech-PRO",
+      "contributions": 1
+    },
+    {
       "login": "salonitiwari24",
       "avatar_url": "https://github.com/salonitiwari24.png",
       "html_url": "https://github.com/salonitiwari24",
@@ -238,12 +268,6 @@
       "login": "JaiPrakashVI",
       "avatar_url": "https://github.com/JaiPrakashVI.png",
       "html_url": "https://github.com/JaiPrakashVI",
-      "contributions": 1
-    },
-    {
-      "login": "granthx",
-      "avatar_url": "https://github.com/granthx.png",
-      "html_url": "https://github.com/granthx",
       "contributions": 1
     },
     {
@@ -313,6 +337,6 @@
       "contributions": 1
     }
   ],
-  "updated_at": "2026-12-24T05:38:54Z",
-  "total": 52
+  "updated_at": "2027-01-01T19:03:31Z",
+  "total": 56
 }
