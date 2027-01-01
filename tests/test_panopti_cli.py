@@ -48,6 +48,27 @@ def test_cli_witness_verify_valid(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert "VERIFIED: Witness proof" in captured
 
 
+def test_cli_witness_verify_rejects_forged_empty_proof(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """panopti witness verify exits 1 and reports tampering for a forged empty proof."""
+    forged = {
+        "version": "1.0",
+        "session_id": "forged",
+        "root_hash": "f" * 64,
+        "entry_count": 1,
+        "entries": [],
+    }
+    proof_file = tmp_path / "forged_proof.json"
+    proof_file.write_text(json.dumps(forged), encoding="utf-8")
+
+    ret = main(["witness", "verify", str(proof_file)])
+
+    assert ret == 1
+    captured = capsys.readouterr().out
+    assert "TAMPER DETECTED" in captured
+
+
 def test_cli_attest_verify(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """panopti attest verify confirms signed attestation seal."""
     key = "cli-test-key-" + "x" * 32  # at least 32 bytes; not a published key

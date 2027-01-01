@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -107,13 +108,42 @@ class WitnessChain:
         Returns:
             (valid: bool, error_message: str | None)
         """
+        if not isinstance(proof, dict):
+            return False, "Malformed proof: expected a JSON object"
+
         entries_data = proof.get("entries", [])
+        if not isinstance(entries_data, list):
+            return False, "Malformed proof: 'entries' must be a list"
+
+        if "entry_count" in proof:
+            entry_count = proof["entry_count"]
+            if isinstance(entry_count, bool) or not isinstance(entry_count, int):
+                return False, "Malformed proof: 'entry_count' must be an integer"
+            if entry_count != len(entries_data):
+                return (
+                    False,
+                    f"Entry count mismatch: claimed {entry_count}, found {len(entries_data)} entries",
+                )
+
+        claimed_root = proof.get("root_hash")
+        if not isinstance(claimed_root, str):
+            return False, "Malformed proof: 'root_hash' must be a string"
+
         if not entries_data:
+            if claimed_root != cls.GENESIS_HASH:
+                return (
+                    False,
+                    f"Empty proof root hash mismatch: expected {cls.GENESIS_HASH[:12]}..., "
+                    f"claimed {claimed_root[:12]}...",
+                )
             return True, None
 
         expected_parent = cls.GENESIS_HASH
 
         for idx, entry_dict in enumerate(entries_data):
+            if not isinstance(entry_dict, dict):
+                return False, f"Malformed entry at index {idx}: expected an object"
+
             step = entry_dict.get("step")
             ts = entry_dict.get("timestamp")
             actor = entry_dict.get("actor")
@@ -121,6 +151,21 @@ class WitnessChain:
             payload_hash = entry_dict.get("payload_hash")
             parent_hash = entry_dict.get("parent_hash")
             claimed_hash = entry_dict.get("entry_hash")
+
+            if (
+                not isinstance(actor, str)
+                or not isinstance(action, str)
+                or not isinstance(payload_hash, str)
+                or not isinstance(parent_hash, str)
+                or not isinstance(claimed_hash, str)
+            ):
+                return False, f"Malformed entry at index {idx}: fields must have valid types"
+
+            if isinstance(step, bool) or not isinstance(step, int):
+                return False, f"Malformed entry at index {idx}: 'step' must be an integer"
+
+            if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not math.isfinite(ts):
+                return False, f"Malformed entry at index {idx}: 'timestamp' must be a finite number"
 
             if parent_hash != expected_parent:
                 return (
@@ -139,7 +184,6 @@ class WitnessChain:
 
             expected_parent = claimed_hash
 
-        claimed_root = proof.get("root_hash")
         if claimed_root != expected_parent:
             return (
                 False,
