@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -7,8 +8,10 @@ from panoptis.rollback.engine import GitCheckpointer
 
 
 def _git(repo: Path, *args: str) -> str:
-    res = subprocess.run(
-        ["git", *args],
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    res = subprocess.run(  # noqa: S603
+        [git_bin, *args],
         cwd=repo,
         capture_output=True,
         text=True,
