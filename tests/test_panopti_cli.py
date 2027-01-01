@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -11,6 +12,60 @@ from panopti.attest import AttestationEngine
 from panopti.cli import main
 from panopti.replay import ReplayTape
 from panopti.witness import WitnessChain
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--kill-file"],
+        ["--kill-file", ""],
+        ["--kill-file", "--fast"],
+        ["--kill-file", "--no-color"],
+        ["--kill-file", "--theme", "matrix"],
+        ["--kill-file", "--kill-file", "stop"],
+        ["--kill-file", "stop", "--kill-file"],
+    ],
+)
+def test_demo_rejects_missing_kill_file(
+    args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject missing kill-file paths before starting the demo."""
+    with patch("panopti.demo.run_interactive_demo") as run_demo:
+        assert main(["demo", *args]) == 2
+
+    run_demo.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.err == "Error: --kill-file needs a value\n"
+    assert captured.out == ""
+
+
+def test_demo_accepts_kill_file_path(tmp_path: Path) -> None:
+    """Allow a kill file that will be created while the demo runs."""
+    kill_file = tmp_path / "emergency.stop"
+    assert not kill_file.exists()
+
+    with patch("panopti.demo.run_interactive_demo", return_value=0) as run_demo:
+        assert main(["demo", "--kill-file", str(kill_file), "--fast"]) == 0
+
+    run_demo.assert_called_once_with(
+        fast=True,
+        no_color=False,
+        theme=None,
+        kill_file=str(kill_file),
+    )
+
+
+def test_demo_without_kill_file() -> None:
+    """Keep the kill-file option optional."""
+    with patch("panopti.demo.run_interactive_demo", return_value=0) as run_demo:
+        assert main(["demo", "--no-color"]) == 0
+
+    run_demo.assert_called_once_with(
+        fast=False,
+        no_color=True,
+        theme=None,
+        kill_file=None,
+    )
 
 
 def test_cli_doctor_command(capsys: pytest.CaptureFixture[str]) -> None:
