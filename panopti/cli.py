@@ -136,9 +136,17 @@ def main(args: list[str] | None = None) -> Any:
                 )
                 return 2
         kill_file: str | None = None
-        if "--kill-file" in argv:
-            k_idx = argv.index("--kill-file")
-            if k_idx + 1 < len(argv):
+        for k_idx, arg in enumerate(argv):
+            if arg != "--kill-file":
+                continue
+            if (
+                k_idx + 1 >= len(argv)
+                or not argv[k_idx + 1]
+                or argv[k_idx + 1] in ("--fast", "--no-color", "--theme", "--kill-file")
+            ):
+                print("Error: --kill-file needs a value", file=sys.stderr)
+                return 2
+            if kill_file is None:
                 kill_file = argv[k_idx + 1]
         from panopti.demo import run_interactive_demo
 
