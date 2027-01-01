@@ -138,6 +138,8 @@ class RateLimiter:
         backend: RateLimitBackend | None = None,
     ) -> None:
         """Configure limits; backend defaults to in-memory."""
+        if window_sec <= 0:
+            raise ValueError(f"window_sec must be positive, got {window_sec}")
         self.user_limit = user_limit
         self.global_limit = global_limit
         self.window_sec = window_sec
@@ -153,6 +155,8 @@ class RateLimiter:
         window_sec: int = 3600,
     ) -> RateLimiter:
         """Build a Redis-backed limiter, falling back to in-memory on failure."""
+        if window_sec <= 0:
+            raise ValueError(f"window_sec must be positive, got {window_sec}")
         backend: RateLimitBackend
         try:
             import redis

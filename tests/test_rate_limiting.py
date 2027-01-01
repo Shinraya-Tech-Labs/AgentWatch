@@ -217,3 +217,21 @@ def test_limiter_prunes_stale_buckets() -> None:
     }
     server._limiter._prune_stale(time.time())
     assert "stale-ip:w" not in server._limiter._buckets
+
+
+@pytest.mark.parametrize("bad_window", [0, -1, -60])
+def test_rate_limiter_rejects_non_positive_window(bad_window: int) -> None:
+    with pytest.raises(ValueError, match="window_sec must be positive"):
+        RateLimiter(user_limit=2, window_sec=bad_window)
+    with pytest.raises(ValueError, match="window_sec must be positive"):
+        RateLimiter.from_redis_url("redis://localhost:6379/0", window_sec=bad_window)
+
+
+@pytest.mark.parametrize("bad_window", [0, -5])
+def test_server_limiter_rejects_non_positive_window(bad_window: int) -> None:
+    import panoptis.api.server as server
+
+    with pytest.raises(ValueError, match="API_RATE_LIMIT_WINDOW_SEC must be positive"):
+        server._validate_rate_window(bad_window)
+    with pytest.raises(ValueError, match="API_RATE_LIMIT_WINDOW_SEC must be positive"):
+        server._Limiter(window_sec=bad_window)

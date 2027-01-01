@@ -105,14 +105,23 @@ from panoptis.validation.schema_validator import SchemaValidator
 
 logger = logging.getLogger(__name__)
 
+def _validate_rate_window(window_sec: int) -> int:
+    if window_sec <= 0:
+        raise ValueError(f"API_RATE_LIMIT_WINDOW_SEC must be positive, got {window_sec}")
+    return window_sec
+
+
 RATE_READ = int(os.getenv("API_RATE_LIMIT_READ", "1000"))
 RATE_WRITE = int(os.getenv("API_RATE_LIMIT_WRITE", "200"))
-RATE_WINDOW_SEC = int(os.getenv("API_RATE_LIMIT_WINDOW_SEC", "60"))
+RATE_WINDOW_SEC = _validate_rate_window(int(os.getenv("API_RATE_LIMIT_WINDOW_SEC", "60")))
 RATE_BUCKET_TTL_SEC = int(os.getenv("API_RATE_LIMIT_BUCKET_TTL_SEC", str(RATE_WINDOW_SEC + 30)))
 
 
 class _Limiter:
-    def __init__(self) -> None:
+    def __init__(self, window_sec: int | None = None) -> None:
+        effective_window = RATE_WINDOW_SEC if window_sec is None else window_sec
+        _validate_rate_window(effective_window)
+        self._window_sec = effective_window
         self._buckets: dict[str, dict[str, float | int]] = defaultdict(
             lambda: {"count": 0, "start": 0.0}
         )
