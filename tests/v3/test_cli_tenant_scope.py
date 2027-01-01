@@ -69,4 +69,7 @@ def test_cli_evidence_show_and_proof_accept_tenant(tmp_path, sink):
 
         default_tenant = runner.invoke(app, ["evidence", command, obs_id, "--store", url])
         assert default_tenant.exit_code != 0
-        assert "not found" in default_tenant.output or "unknown or not sealed yet" in default_tenant.output
+        assert (
+            "not found" in default_tenant.output
+            or "unknown or not sealed yet" in default_tenant.output
+        )
