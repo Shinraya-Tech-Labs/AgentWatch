@@ -53,6 +53,8 @@ Not removed: experimental and legacy modules are tested and may be imported by u
 
 | Module | Lines | Test files | Category | Purpose / evidence |
 |---|---|---|---|---|
+| `panopti.alerting` | 7 | 1 | experimental | Slack and Discord webhook alerting package; no runtime entry point |
+| `panopti.alerting.webhooks` | 100 | 1 | experimental | Slack Block Kit and Discord embed webhook dispatcher; no runtime entry point |
 | `panopti.court` | 5 | 1 | deprecated shim | old import path of `panopti.witness`, kept so existing imports keep working |
 | `panoptis.adapters.base` | 62 | 1 | internal | base class of the observation adapters |
 | `panoptis.consensus` | 15 | 1 | experimental | exports the consensus prototype; no runtime entry point |
