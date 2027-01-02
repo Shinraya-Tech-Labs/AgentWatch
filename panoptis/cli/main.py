@@ -627,7 +627,9 @@ def replay(
 @session_app.command(name="list")
 def sessions(
     api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
-    limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of sessions to return", min=1),
+    limit: int = typer.Option(
+        20, "--limit", "-n", help="Maximum number of sessions to return", min=1
+    ),
     framework: str | None = typer.Option(
         None, "--framework", help="Filter sessions by agent framework"
     ),

@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from typer.testing import CliRunner
 
 from panoptis.cli.main import app
@@ -20,6 +20,6 @@ runner = CliRunner()
     ],
 )
 def test_limit_rejects_non_positive_values(args: list[str]) -> None:
-    result = runner.invoke(app, args)
+    result = runner.invoke(app, args, env={"NO_COLOR": "1", "TERM": "dumb"})
     assert result.exit_code == 2
     assert "Invalid value for '--limit'" in result.output
