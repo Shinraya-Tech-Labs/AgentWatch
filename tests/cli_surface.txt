@@ -440,7 +440,7 @@ command: panoptis protect control
 command: panoptis protect control history
     help: The control audit trail, newest first.
     short_help: 
-    param limit kind=TyperOption type=int required=False default=50 flags=--limit help=''
+    param limit kind=TyperOption type=int range required=False default=50 flags=--limit help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
 
 command: panoptis protect control kill
@@ -505,7 +505,7 @@ command: panoptis protect decisions
     param agent kind=TyperOption type=str required=False default=None flags=--agent help=''
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit help=''
+    param limit kind=TyperOption type=int range required=False default=20 flags=--limit help=''
     param stage kind=TyperOption type=str required=False default=None flags=--stage help='threat | rbac | loop | intent | hitl | killswitch | …'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store for local mode (default: AGENTWATCH_STORE).'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant (local mode; in API mode the key decides).'
@@ -701,7 +701,7 @@ command: panoptis runs
     help: List reconstructed [bold]runs[/bold].
     short_help: 
     param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit help='Maximum number of runs to list.'
+    param limit kind=TyperOption type=int range required=False default=20 flags=--limit help='Maximum number of runs to list.'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
 
 command: panoptis safety
@@ -795,7 +795,7 @@ command: panoptis session list
     param api_key kind=TyperOption type=str required=False default=None flags=--api-key help='API key for protected endpoints (or set AGENTWATCH_API_KEY).'
     param api_url kind=TyperOption type=str required=False default='http://localhost:8000' flags=--api help='PANOPTIS API base URL.'
     param framework kind=TyperOption type=str required=False default=None flags=--framework help='Filter sessions by agent framework'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit,-n help='Maximum number of sessions to return'
+    param limit kind=TyperOption type=int range required=False default=20 flags=--limit,-n help='Maximum number of sessions to return'
 
 command: panoptis session prune
     help: [bold]Prune[/bold] old sessions, traces, and checkpoints to free up disk space.

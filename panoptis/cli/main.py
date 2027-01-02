@@ -627,7 +627,7 @@ def replay(
 @session_app.command(name="list")
 def sessions(
     api_url: str = typer.Option("http://localhost:8000", "--api", help=API_URL_HELP),
-    limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of sessions to return"),
+    limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of sessions to return", min=1),
     framework: str | None = typer.Option(
         None, "--framework", help="Filter sessions by agent framework"
     ),
@@ -3230,7 +3230,7 @@ def control_status(
 @control_app.command("history")
 def control_history(
     store: str | None = typer.Option(None, "--store", help=_STORE_HELP),
-    limit: int = typer.Option(50, "--limit"),
+    limit: int = typer.Option(50, "--limit", min=1),
 ) -> None:
     """The control audit trail, newest first."""
     typer.echo(json.dumps(_control_state(store).history(limit), indent=2, default=str))

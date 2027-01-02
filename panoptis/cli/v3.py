@@ -195,7 +195,7 @@ def _detect_format(path: Path) -> str:
 @_guard
 def runs(
     store: str | None = STORE_OPTION,
-    limit: int = typer.Option(20, "--limit", help="Maximum number of runs to list."),
+    limit: int = typer.Option(20, "--limit", help="Maximum number of runs to list.", min=1),
     as_json: bool = JSON_OPTION,
 ) -> None:
     """List reconstructed [bold]runs[/bold]."""
