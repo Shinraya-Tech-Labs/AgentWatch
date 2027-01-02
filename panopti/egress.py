@@ -51,7 +51,7 @@ class EgressGuard:
                 if _is_bad_ip(ipaddress.ip_address(socket.gethostbyname(host))):
                     return False
             except (socket.gaierror, OSError, ValueError):
-                pass
+                return False  # an address we cannot check is not allowed
         return True
 
     def verify(self, url: str, allowed_domains: list[str] | None = None) -> None:
