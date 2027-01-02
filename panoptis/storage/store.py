@@ -54,6 +54,11 @@ from panoptis.storage import schema as s
 
 INLINE_PAYLOAD_LIMIT = 64 * 1024
 
+# A concurrent writer can win the idempotency race between our SELECT and INSERT. One
+# retry settles that. The cap exists because any other IntegrityError cannot be fixed by
+# retrying, and the old code recursed without one.
+MAX_APPEND_RETRIES = 3
+
 
 class ImmutableEvidenceError(RuntimeError):
     """Raised when something attempts to modify stored evidence."""
@@ -472,12 +477,18 @@ class Store:
 
     # ── evidence: append ───────────────────────────────────────────────────
     def append(
-        self, drafts: Sequence[ObservationDraft], policy: PayloadPolicy = DEFAULT_POLICY
+        self,
+        drafts: Sequence[ObservationDraft],
+        policy: PayloadPolicy = DEFAULT_POLICY,
+        *,
+        _retry: int = 0,
     ) -> AppendResult:
         """Append observations. Idempotent on (tenant, idempotency_key)."""
         result = AppendResult()
         received = datetime.now(UTC)
         rows: list[dict[str, Any]] = []
+        # The draft and its index in the caller's batch, behind each row, in the same order.
+        written: list[tuple[int, ObservationDraft]] = []
         id_rows: list[dict[str, Any]] = []
         keys_seen: dict[tuple[str, str], str] = {}
         rows_seen: dict[tuple[str, str], str] = {}
@@ -512,6 +523,7 @@ class Store:
                 continue
             rows_seen[(obs.tenant_id, row["idempotency_key"])] = obs.obs_id
             rows.append(row)
+            written.append((i, draft))
             id_rows.extend(
                 {"obs_id": obs.obs_id, "key": key, "value": val[:256], "tenant_id": obs.tenant_id}
                 for key, val in obs.declared_ids_items
@@ -543,7 +555,10 @@ class Store:
                 result.accepted.extend(r["obs_id"] for r in fresh)
             return result
         except IntegrityError:  # pragma: no cover - concurrent race on idempotency key
-            result = AppendResult()
+            if _retry >= MAX_APPEND_RETRIES:
+                raise
+            # Keep what this pass already decided: the rejections and in-batch duplicates
+            # above are still true, and only the inserts are retried.
             with self.engine.connect() as conn:
                 existing = {}
                 for tenant, idems in by_tenant.items():
@@ -555,17 +570,24 @@ class Store:
                         for idem, oid in conn.execute(q):
                             existing[(tenant, idem)] = oid
                 result.duplicates.extend(existing.values())
-                rem = [
-                    d
-                    for i, d in enumerate(drafts)
-                    if i < len(rows)
-                    and (rows[i]["tenant_id"], rows[i]["idempotency_key"]) not in existing
+                # `rows` holds only the drafts that survived rejection and deduplication, so
+                # it is paired with them here rather than indexed by the drafts loop index.
+                remaining = [
+                    (index, draft)
+                    for (index, draft), row in zip(written, rows, strict=True)
+                    if (row["tenant_id"], row["idempotency_key"]) not in existing
                 ]
-                if rem:
-                    res = self.append(rem, policy=policy)
+                if remaining:
+                    res = self.append(
+                        [draft for _, draft in remaining], policy=policy, _retry=_retry + 1
+                    )
                     result.accepted.extend(res.accepted)
                     result.duplicates.extend(res.duplicates)
-                    result.rejected.extend(res.rejected)
+                    result.redacted += res.redacted
+                    # The retry numbered its rejections against its own shorter list.
+                    result.rejected.extend(
+                        (remaining[position][0], reason) for position, reason in res.rejected
+                    )
             return result
 
     def _obs_row(
