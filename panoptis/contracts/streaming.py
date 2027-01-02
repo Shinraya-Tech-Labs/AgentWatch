@@ -6,8 +6,9 @@ per-event latency, bounded memory retention, and out-of-order ingestion resilien
 
 from __future__ import annotations
 
+import heapq
 import logging
-from collections import defaultdict, deque
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,7 @@ from panoptis.contracts.coverage import (
 )
 from panoptis.contracts.order import (
     EventTimeWatermarkBuffer,
+    IngestionStatus,
 )
 from panoptis.contracts.remedies import get_remedy_for_missing_fact
 from panoptis.contracts.schema import (
@@ -34,6 +36,15 @@ from panoptis.contracts.schema import (
 from panoptis.events.model import ComputationalEvent
 
 logger = logging.getLogger("panoptis.contracts.streaming")
+
+IndexKey = tuple[str, Any]
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    """Normalize a datetime to timezone-aware UTC (naive values are treated as UTC)."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 class ObligationState(StrEnum):
@@ -97,7 +108,8 @@ class StreamingContractEvaluator:
     """Real-time sliding-window contract evaluation stream processor.
 
     Maintains active pending obligations in bounded memory, handles out-of-order
-    event ingestion using watermarks, and resolves obligations to 4-valued epistemic verdicts.
+    event ingestion using an event-time watermark, and resolves obligations to
+    4-valued epistemic verdicts.
     """
 
     def __init__(
@@ -119,23 +131,41 @@ class StreamingContractEvaluator:
                 self.register_contract(c)
 
         self.continuity_tracker = continuity_tracker or SequenceContinuityTracker()
-        self._watermark_buffer = watermark_buffer or EventTimeWatermarkBuffer(
-            lateness_bound_seconds=lateness_tolerance_seconds,
-            max_window_seconds=max_window_seconds,
-        )
 
-        # Fast lookup indices for bounded memory and O(1) matching
+        self._owns_watermark_buffer = watermark_buffer is None
+        self._watermark_buffer = watermark_buffer or self._make_watermark_buffer(
+            lateness_tolerance_seconds, max_window_seconds
+        )
+        self._dropped_count = 0
+
+        # Retained events and join indices. Buckets are dicts keyed by event_id so that
+        # removal on eviction is O(1) and insertion order is preserved.
         self._events: dict[str, ComputationalEvent] = {}
-        self._events_by_op_join: dict[tuple[str, Any], list[ComputationalEvent]] = defaultdict(list)
-        self._events_timeline: deque[tuple[datetime, str]] = deque()
+        self._events_by_op_join: dict[IndexKey, dict[str, ComputationalEvent]] = defaultdict(dict)
+        self._index_keys: dict[str, list[IndexKey]] = {}
+        # Min-heap of (event_time, event_id). Ordered by event time, so eviction is correct
+        # regardless of arrival order.
+        self._timeline: list[tuple[datetime, str]] = []
 
         self._pending: dict[str, PendingObligation] = {}
-        self._pending_by_req_join: dict[tuple[str, Any], list[str]] = defaultdict(list)
+        self._pending_by_req_join: dict[IndexKey, list[str]] = defaultdict(list)
         self._target_deltas: dict[tuple[str, str], StreamAssessmentDelta] = {}
         self._target_events_by_contract: dict[str, list[ComputationalEvent]] = defaultdict(list)
 
         self._max_event_time: datetime | None = None
         self._watermark: datetime | None = None
+
+    def _make_watermark_buffer(
+        self, lateness_tolerance_seconds: float, max_window_seconds: float
+    ) -> EventTimeWatermarkBuffer:
+        return EventTimeWatermarkBuffer(
+            lateness_bound_seconds=lateness_tolerance_seconds,
+            max_window_seconds=max_window_seconds,
+        )
+
+    # ------------------------------------------------------------------
+    # Public state accessors
+    # ------------------------------------------------------------------
 
     @property
     def watermark(self) -> datetime | None:
@@ -152,12 +182,23 @@ class StreamingContractEvaluator:
         """Number of retained events in the sliding-window buffer."""
         return len(self._events)
 
+    @property
+    def dropped_count(self) -> int:
+        """Events rejected because they fell behind the retention horizon or were duplicates."""
+        return self._dropped_count
+
     def register_contract(self, contract: EvidenceContract) -> None:
-        """Register a temporal evidence contract for streaming evaluation."""
+        """Register a temporal evidence contract for streaming evaluation.
+
+        Events already retained are re-indexed so the new contract's join keys apply
+        to them as well.
+        """
         self._contracts[contract.name] = contract
         rule_window = timedelta(seconds=contract.rule.max_window_seconds)
         if rule_window > self.max_window:
             self.max_window = rule_window
+        for event in self._events.values():
+            self._index_event(event)
 
     def register_coverage(self, snapshot: CoverageSnapshot) -> None:
         """Register an authoritative coverage snapshot for a sensor."""
@@ -171,18 +212,119 @@ class StreamingContractEvaluator:
         """Reset state, buffers, and tracked obligations."""
         self._events.clear()
         self._events_by_op_join.clear()
-        self._events_timeline.clear()
+        self._index_keys.clear()
+        self._timeline.clear()
         self._pending.clear()
         self._pending_by_req_join.clear()
         self._target_deltas.clear()
         self._target_events_by_contract.clear()
         self._max_event_time = None
         self._watermark = None
+        self._dropped_count = 0
+        if self._owns_watermark_buffer:
+            self._watermark_buffer = self._make_watermark_buffer(
+                self.lateness_tolerance.total_seconds(),
+                self.max_window.total_seconds(),
+            )
+
+    # ------------------------------------------------------------------
+    # Index maintenance
+    # ------------------------------------------------------------------
+
+    def _keys_for(self, event: ComputationalEvent) -> list[IndexKey]:
+        """Index keys under which an event is retrievable: (operation, None) and, per
+        contract join attribute present on the event, (operation, join_value)."""
+        keys: list[IndexKey] = [(event.operation, None)]
+        attrs = event.attributes
+        for contract in self._contracts.values():
+            if contract.rule.join_on:
+                jkey = contract.rule.join_on[0]
+                if jkey in attrs:
+                    key = (event.operation, attrs[jkey])
+                    if key not in keys:
+                        keys.append(key)
+        return keys
+
+    def _index_event(self, event: ComputationalEvent) -> None:
+        """Add an event to every join bucket it belongs to. Idempotent per event_id."""
+        keys = self._keys_for(event)
+        previous = self._index_keys.get(event.event_id, [])
+        for key in previous:
+            if key not in keys:
+                self._remove_from_bucket(key, event.event_id)
+        for key in keys:
+            self._events_by_op_join[key][event.event_id] = event
+        self._index_keys[event.event_id] = keys
+
+    def _remove_from_bucket(self, key: IndexKey, event_id: str) -> None:
+        bucket = self._events_by_op_join.get(key)
+        if bucket is None:
+            return
+        bucket.pop(event_id, None)
+        if not bucket:
+            del self._events_by_op_join[key]
+
+    def _remove_event(self, event_id: str) -> None:
+        self._events.pop(event_id, None)
+        for key in self._index_keys.pop(event_id, []):
+            self._remove_from_bucket(key, event_id)
+
+    def _candidates(self, operation: str, join_val: Any) -> list[ComputationalEvent]:
+        """Retained events of an operation matching a join value.
+
+        A join value of None selects all events of the operation.
+        """
+        bucket = self._events_by_op_join.get((operation, join_val))
+        return list(bucket.values()) if bucket else []
+
+    # ------------------------------------------------------------------
+    # Pending obligation bookkeeping
+    # ------------------------------------------------------------------
+
+    def _unlink_pending(self, ob_id: str) -> PendingObligation | None:
+        """Remove an obligation from the pending set and its request index."""
+        ob = self._pending.pop(ob_id, None)
+        if ob is None:
+            return None
+        required = ob.contract.rule.required_operation
+        for rk in {(required, ob.join_val), (required, None)}:
+            bucket = self._pending_by_req_join.get(rk)
+            if bucket and ob_id in bucket:
+                bucket.remove(ob_id)
+                if not bucket:
+                    del self._pending_by_req_join[rk]
+        return ob
+
+    def _register_pending(
+        self,
+        contract: EvidenceContract,
+        target: ComputationalEvent,
+        jval: Any,
+        window_start: datetime,
+        deadline: datetime,
+    ) -> None:
+        ob_id = f"{contract.name}:{target.event_id}"
+        ob = PendingObligation(
+            obligation_id=ob_id,
+            contract=contract,
+            target_event=target,
+            join_val=jval,
+            window_start=window_start,
+            deadline=deadline,
+        )
+        self._pending[ob_id] = ob
+        self._pending_by_req_join[(contract.rule.required_operation, jval)].append(ob_id)
+
+    # ------------------------------------------------------------------
+    # Ingestion
+    # ------------------------------------------------------------------
 
     def ingest(self, event: ComputationalEvent) -> list[StreamAssessmentDelta]:
         """Ingest a single event into the sliding-window stream processor.
 
         Returns any state transitions (StreamAssessmentDelta) triggered by this event.
+        Events behind the retention horizon and duplicate events are rejected and
+        counted in ``dropped_count``.
         """
         eid = event.event_id
         if eid in self._events:
@@ -191,108 +333,97 @@ class StreamingContractEvaluator:
         # 1. Monotonic continuity tracker update
         self.continuity_tracker.add_event(event)
 
-        # 2. Extract event timestamp
-        t_start = event.time.start if event.time else None
-        if t_start is not None and t_start.tzinfo is None:
-            t_start = t_start.replace(tzinfo=UTC)
+        # 2. Classify arrival against the event-time watermark buffer
+        target_ops = tuple(
+            dict.fromkeys(c.rule.target_operation for c in self._contracts.values())
+        )
+        classification = self._watermark_buffer.ingest(event, target_operations=target_ops)
+        if classification.status in (
+            IngestionStatus.DROPPED_TOO_OLD,
+            IngestionStatus.DUPLICATE,
+        ):
+            self._dropped_count += 1
+            return []
 
-        # 3. Watermark update
+        # 3. Extract event timestamp
+        t_start = _aware(event.time.start) if event.time and event.time.start else None
+
+        # 4. Watermark update
         if t_start is not None:
             if self._max_event_time is None or t_start > self._max_event_time:
                 self._max_event_time = t_start
             self._watermark = self._max_event_time - self.lateness_tolerance
 
-        # 4. Store event in fast lookup indices
+        # 5. Store event in retention structures
         self._events[eid] = event
         if t_start is not None:
-            self._events_timeline.append((t_start, eid))
-
-        attrs = event.attributes
-        self._events_by_op_join[(event.operation, None)].append(event)
-        for contract in self._contracts.values():
-            if contract.rule.join_on:
-                jkey = contract.rule.join_on[0]
-                if jkey in attrs:
-                    self._events_by_op_join[(event.operation, attrs[jkey])].append(event)
+            heapq.heappush(self._timeline, (t_start, eid))
+        self._index_event(event)
 
         deltas: list[StreamAssessmentDelta] = []
+        attrs = event.attributes
 
-        # 5. Check if incoming event fulfills any pending obligations
-        req_keys = [(event.operation, None)]
-        for contract in self._contracts.values():
-            if contract.rule.join_on:
-                jkey = contract.rule.join_on[0]
-                if jkey in attrs:
-                    req_keys.append((event.operation, attrs[jkey]))
+        # 6. Check if incoming event fulfills any pending obligations
+        matched_ob_ids: list[str] = []
+        seen: set[str] = set()
+        for rk in self._keys_for(event):
+            for ob_id in list(self._pending_by_req_join.get(rk, [])):
+                if ob_id in seen or ob_id not in self._pending:
+                    continue
+                seen.add(ob_id)
+                ob = self._pending[ob_id]
+                if not self._matches_obligation(event, ob, t_start):
+                    continue
+                ob.state = ObligationState.SUPPORTED
+                matched_ob_ids.append(ob_id)
+                witnesses = tuple(
+                    dict.fromkeys(list(ob.target_event.derived_from) + list(event.derived_from))
+                )
+                delta = StreamAssessmentDelta(
+                    contract_name=ob.contract.name,
+                    target_event_id=ob.target_event.event_id,
+                    previous_state=ObligationState.PENDING,
+                    current_state=ObligationState.SUPPORTED,
+                    verdict=EvidenceVerdict.SUPPORTED,
+                    witness_ids=witnesses,
+                    summary=(
+                        f"Contract satisfied: target operation '{ob.contract.rule.target_operation}' "
+                        f"had matching '{ob.contract.rule.required_operation}' within allowed window."
+                    ),
+                    timestamp=t_start,
+                )
+                deltas.append(delta)
+                self._target_deltas[(ob.contract.name, ob.target_event.event_id)] = delta
 
-        matched_ob_ids: set[str] = set()
-        for rk in req_keys:
-            for ob_id in self._pending_by_req_join.get(rk, []):
-                if ob_id in self._pending and ob_id not in matched_ob_ids:
-                    ob = self._pending[ob_id]
-                    if self._matches_obligation(event, ob, t_start):
-                        matched_ob_ids.add(ob_id)
-                        ob.state = ObligationState.SUPPORTED
-                        witnesses = tuple(
-                            dict.fromkeys(
-                                list(ob.target_event.derived_from) + list(event.derived_from)
-                            )
-                        )
-                        delta = StreamAssessmentDelta(
-                            contract_name=ob.contract.name,
-                            target_event_id=ob.target_event.event_id,
-                            previous_state=ObligationState.PENDING,
-                            current_state=ObligationState.SUPPORTED,
-                            verdict=EvidenceVerdict.SUPPORTED,
-                            witness_ids=witnesses,
-                            summary=(
-                                f"Contract satisfied: target operation '{ob.contract.rule.target_operation}' "
-                                f"had matching '{ob.contract.rule.required_operation}' within allowed window."
-                            ),
-                            timestamp=t_start,
-                        )
-                        deltas.append(delta)
-                        self._target_deltas[(ob.contract.name, ob.target_event.event_id)] = delta
-
-        # Clean up fulfilled obligations
         for ob_id in matched_ob_ids:
-            ob = self._pending.pop(ob_id, None)
-            if ob:
-                rk = (ob.contract.rule.required_operation, ob.join_val)
-                if rk in self._pending_by_req_join and ob_id in self._pending_by_req_join[rk]:
-                    self._pending_by_req_join[rk].remove(ob_id)
-                rk_none = (ob.contract.rule.required_operation, None)
-                if (
-                    rk_none in self._pending_by_req_join
-                    and ob_id in self._pending_by_req_join[rk_none]
-                ):
-                    self._pending_by_req_join[rk_none].remove(ob_id)
+            self._unlink_pending(ob_id)
 
-        # 6. Check if incoming event is a target for any registered contract
+        # 7. Check if incoming event is a target for any registered contract
         for contract in self._contracts.values():
             rule = contract.rule
-            if event.operation == rule.target_operation:
-                self._target_events_by_contract[contract.name].append(event)
-                jkey = rule.join_on[0] if rule.join_on else None
-                jval = attrs.get(jkey) if jkey else None
+            if event.operation != rule.target_operation:
+                continue
+            self._target_events_by_contract[contract.name].append(event)
+            jkey = rule.join_on[0] if rule.join_on else None
+            jval = attrs.get(jkey) if jkey else None
 
-                if rule.operator == ContractOperator.PRECEDING_EVENT:
-                    target_delta = self._evaluate_preceding_target(event, contract, jval, t_start)
-                    if target_delta is not None:
-                        deltas.append(target_delta)
-                        self._target_deltas[(contract.name, event.event_id)] = target_delta
-                elif rule.operator == ContractOperator.EVENTUALLY_WITHIN:
-                    target_delta = self._evaluate_eventually_target(event, contract, jval, t_start)
-                    if target_delta is not None:
-                        deltas.append(target_delta)
-                        self._target_deltas[(contract.name, event.event_id)] = target_delta
+            if rule.operator == ContractOperator.PRECEDING_EVENT:
+                target_delta = self._evaluate_preceding_target(event, contract, jval, t_start)
+            elif rule.operator == ContractOperator.EVENTUALLY_WITHIN:
+                target_delta = self._evaluate_eventually_target(event, contract, jval, t_start)
+            else:
+                target_delta = None
 
-        # 7. Watermark progression: expire overdue obligations
-        expired_deltas = self._expire_overdue_obligations()
-        deltas.extend(expired_deltas)
+            if target_delta is not None:
+                deltas.append(target_delta)
+                self._target_deltas[(contract.name, event.event_id)] = target_delta
 
-        # 8. Bounded memory eviction
+        # 8. Watermark progression: expire overdue obligations
+        deltas.extend(self._expire_overdue_obligations(self._watermark))
+
+        # 9. Bounded memory eviction
         self._evict_expired()
+        self._watermark_buffer.evict_expired()
 
         return deltas
 
@@ -309,20 +440,15 @@ class StreamingContractEvaluator:
             jkey = ob.contract.rule.join_on[0] if ob.contract.rule.join_on else None
             if jkey and event.attributes.get(jkey) != ob.join_val:
                 return False
+        if t_start is None:
+            return False
         if ob.contract.rule.operator == ContractOperator.PRECEDING_EVENT:
-            target_time = ob.target_event.time.start if ob.target_event.time else None
-            if t_start is None or target_time is None:
+            target_time = _aware(ob.target_event.time.start) if ob.target_event.time else None
+            if target_time is None:
                 return False
-            # Match occurrence time, not the deadline for waiting on delayed telemetry.
-            # Keep the same naive-as-UTC policy used by ingest and buffered matching.
-            if t_start.tzinfo is None:
-                t_start = t_start.replace(tzinfo=UTC)
-            if target_time.tzinfo is None:
-                target_time = target_time.replace(tzinfo=UTC)
+            # Match occurrence time, not the deadline used to wait for delayed telemetry.
             return ob.window_start <= t_start <= target_time
-        if t_start is not None:
-            return ob.window_start <= t_start <= ob.deadline
-        return True
+        return ob.window_start <= t_start <= ob.deadline
 
     def _evaluate_preceding_target(
         self,
@@ -333,20 +459,15 @@ class StreamingContractEvaluator:
     ) -> StreamAssessmentDelta | None:
         """Evaluate a target event under PRECEDING_EVENT operator."""
         rule = contract.rule
-        candidates = self._events_by_op_join.get((rule.required_operation, jval)) or (
-            self._events_by_op_join.get((rule.required_operation, None)) if jval is None else []
-        )
+        window = timedelta(seconds=rule.max_window_seconds)
 
         matching_candidate: ComputationalEvent | None = None
-        window_sec = rule.max_window_seconds
-        for c in reversed(candidates):
-            c_time = c.time.start if c.time else None
-            if c_time is not None and c_time.tzinfo is None:
-                c_time = c_time.replace(tzinfo=UTC)
-
-            if t_start is not None and c_time is not None:
-                delta_sec = (t_start - c_time).total_seconds()
-                if 0.0 <= delta_sec <= window_sec:
+        if t_start is not None:
+            for c in reversed(self._candidates(rule.required_operation, jval)):
+                c_time = _aware(c.time.start) if c.time else None
+                if c_time is None:
+                    continue
+                if timedelta(0) <= (t_start - c_time) <= window:
                     matching_candidate = c
                     break
 
@@ -368,27 +489,12 @@ class StreamingContractEvaluator:
                 timestamp=t_start,
             )
 
-        # Preceding event not found in current buffer.
-        # Register pending obligation to allow out-of-order ingestion within lateness tolerance.
-        ob_id = f"{contract.name}:{target.event_id}"
+        # Preceding event not yet observed: wait within lateness tolerance for delayed telemetry.
         window_start = (
-            t_start - timedelta(seconds=rule.max_window_seconds)
-            if t_start is not None
-            else datetime.min.replace(tzinfo=UTC)
+            t_start - window if t_start is not None else datetime.min.replace(tzinfo=UTC)
         )
         deadline = t_start + self.lateness_tolerance if t_start is not None else datetime.now(UTC)
-
-        ob = PendingObligation(
-            obligation_id=ob_id,
-            contract=contract,
-            target_event=target,
-            join_val=jval,
-            window_start=window_start,
-            deadline=deadline,
-        )
-        self._pending[ob_id] = ob
-        rk = (rule.required_operation, jval)
-        self._pending_by_req_join[rk].append(ob_id)
+        self._register_pending(contract, target, jval, window_start, deadline)
         return None
 
     def _evaluate_eventually_target(
@@ -400,20 +506,15 @@ class StreamingContractEvaluator:
     ) -> StreamAssessmentDelta | None:
         """Evaluate a target event under EVENTUALLY_WITHIN operator."""
         rule = contract.rule
-        candidates = self._events_by_op_join.get((rule.required_operation, jval)) or (
-            self._events_by_op_join.get((rule.required_operation, None)) if jval is None else []
-        )
+        window = timedelta(seconds=rule.max_window_seconds)
 
         matching_candidate: ComputationalEvent | None = None
-        window_sec = rule.max_window_seconds
-        for c in candidates:
-            c_time = c.time.start if c.time else None
-            if c_time is not None and c_time.tzinfo is None:
-                c_time = c_time.replace(tzinfo=UTC)
-
-            if t_start is not None and c_time is not None:
-                delta_sec = (c_time - t_start).total_seconds()
-                if 0.0 <= delta_sec <= window_sec:
+        if t_start is not None:
+            for c in self._candidates(rule.required_operation, jval):
+                c_time = _aware(c.time.start) if c.time else None
+                if c_time is None:
+                    continue
+                if timedelta(0) <= (c_time - t_start) <= window:
                     matching_candidate = c
                     break
 
@@ -435,53 +536,35 @@ class StreamingContractEvaluator:
                 timestamp=t_start,
             )
 
-        # Register pending obligation awaiting future fulfilling event
-        ob_id = f"{contract.name}:{target.event_id}"
+        # Await a future fulfilling event within the window.
         window_start = t_start or datetime.min.replace(tzinfo=UTC)
-        deadline = (
-            t_start + timedelta(seconds=rule.max_window_seconds)
-            if t_start is not None
-            else datetime.now(UTC)
-        )
-
-        ob = PendingObligation(
-            obligation_id=ob_id,
-            contract=contract,
-            target_event=target,
-            join_val=jval,
-            window_start=window_start,
-            deadline=deadline,
-        )
-        self._pending[ob_id] = ob
-        rk = (rule.required_operation, jval)
-        self._pending_by_req_join[rk].append(ob_id)
+        deadline = t_start + window if t_start is not None else datetime.now(UTC)
+        self._register_pending(contract, target, jval, window_start, deadline)
         return None
 
-    def _expire_overdue_obligations(self) -> list[StreamAssessmentDelta]:
-        """Check watermark and resolve any pending obligations past their deadline."""
-        if self._watermark is None:
+    # ------------------------------------------------------------------
+    # Expiration
+    # ------------------------------------------------------------------
+
+    def _expire_overdue_obligations(
+        self, watermark: datetime | None
+    ) -> list[StreamAssessmentDelta]:
+        """Resolve pending obligations whose deadline is strictly before ``watermark``."""
+        if watermark is None:
             return []
 
         expired_deltas: list[StreamAssessmentDelta] = []
         for ob_id, ob in list(self._pending.items()):
-            if self._watermark > ob.deadline:
-                delta = self._resolve_expired_obligation(ob)
+            if watermark > ob.deadline:
+                delta = self._resolve_expired_obligation(ob, watermark)
                 expired_deltas.append(delta)
                 self._target_deltas[(ob.contract.name, ob.target_event.event_id)] = delta
-                self._pending.pop(ob_id, None)
-                rk = (ob.contract.rule.required_operation, ob.join_val)
-                if rk in self._pending_by_req_join and ob_id in self._pending_by_req_join[rk]:
-                    self._pending_by_req_join[rk].remove(ob_id)
-                rk_none = (ob.contract.rule.required_operation, None)
-                if (
-                    rk_none in self._pending_by_req_join
-                    and ob_id in self._pending_by_req_join[rk_none]
-                ):
-                    self._pending_by_req_join[rk_none].remove(ob_id)
-
+                self._unlink_pending(ob_id)
         return expired_deltas
 
-    def _resolve_expired_obligation(self, ob: PendingObligation) -> StreamAssessmentDelta:
+    def _resolve_expired_obligation(
+        self, ob: PendingObligation, watermark: datetime
+    ) -> StreamAssessmentDelta:
         """Resolve an unfulfilled pending obligation into a definitive epistemic verdict."""
         rule = ob.contract.rule
         active_cov = self.continuity_tracker.all_snapshots(self._declared_coverage)
@@ -491,7 +574,7 @@ class StreamingContractEvaluator:
             if s.active and rule.required_operation in s.authoritative_for
         }
 
-        # 1. Localized Sequence Gaps overlapping the window
+        # 1. Localized sequence gaps overlapping the window
         for s in auth_sensors.values():
             for gap in s.gaps:
                 if gap.overlaps_window(ob.window_start, ob.deadline):
@@ -516,10 +599,10 @@ class StreamingContractEvaluator:
                             f"[{gap.seq_lost_start}..{gap.seq_lost_end}] ({gap.count} frames lost) "
                             f"overlapping the required observation window."
                         ),
-                        timestamp=self._watermark,
+                        timestamp=watermark,
                     )
 
-        # 2. Dropped frames without specific localized gap bounds
+        # 2. Dropped frames without localized gap bounds
         for s in auth_sensors.values():
             if s.dropped_count > 0 and not s.gaps:
                 fact = MissingFact(
@@ -541,7 +624,7 @@ class StreamingContractEvaluator:
                         f"Inconclusive: target '{rule.target_operation}' occurred without required '{rule.required_operation}', "
                         f"but authoritative sensor '{s.sensor_id}' reported {s.dropped_count} dropped frames."
                     ),
-                    timestamp=self._watermark,
+                    timestamp=watermark,
                 )
 
         # 3. Probabilistic sampling on authoritative sensor
@@ -566,28 +649,27 @@ class StreamingContractEvaluator:
                         f"Inconclusive: required '{rule.required_operation}' may have been sampled out "
                         f"(sampling rate {s.sampling_rate:.1%}) on authoritative sensor '{s.sensor_id}'."
                     ),
-                    timestamp=self._watermark,
+                    timestamp=watermark,
                 )
 
-        # 4. Authoritative sensor attest clean zero drops -> REFUTED
+        # 4. Authoritative sensors attest complete coverage with zero drops -> REFUTED
         if auth_sensors and ob.contract.require_authoritative_log_for_refutation:
             sensor_names = ", ".join(auth_sensors.keys())
-            refute_obs = tuple(ob.target_event.derived_from)
             return StreamAssessmentDelta(
                 contract_name=ob.contract.name,
                 target_event_id=ob.target_event.event_id,
                 previous_state=ObligationState.PENDING,
                 current_state=ObligationState.REFUTED,
                 verdict=EvidenceVerdict.REFUTED,
-                witness_ids=refute_obs,
+                witness_ids=tuple(ob.target_event.derived_from),
                 summary=(
                     f"Refuted: target '{rule.target_operation}' executed without required '{rule.required_operation}'. "
                     f"Authoritative sensors ({sensor_names}) attest complete coverage with zero dropped events."
                 ),
-                timestamp=self._watermark,
+                timestamp=watermark,
             )
 
-        # 5. Missing authoritative sensor -> INCONCLUSIVE (Open-world)
+        # 5. No authoritative sensor attests absence -> INCONCLUSIVE (open world)
         jkey = rule.join_on[0] if rule.join_on else None
         fact = MissingFact(
             field_name=jkey or "event_id",
@@ -610,41 +692,35 @@ class StreamingContractEvaluator:
                 f"Inconclusive: target '{rule.target_operation}' was observed, but required '{rule.required_operation}' "
                 f"cannot be proven or refuted because no authoritative sensor attests its absence."
             ),
-            timestamp=self._watermark,
+            timestamp=watermark,
         )
 
     def _evict_expired(self) -> None:
-        """Evict events that have fallen outside the sliding-window retention horizon."""
+        """Evict events older than the retention horizon.
+
+        Uses the event-time min-heap, so eviction is correct under out-of-order arrival.
+        """
         if self._watermark is None:
             return
-
         horizon = self._watermark - self.max_window
-        while self._events_timeline:
-            t_evt, eid = self._events_timeline[0]
-            if t_evt < horizon:
-                self._events_timeline.popleft()
-                evt = self._events.pop(eid, None)
-                if evt:
-                    op = evt.operation
-                    # Remove from fast indices
-                    for k in list(self._events_by_op_join.keys()):
-                        if k[0] == op:
-                            self._events_by_op_join[k] = [
-                                e for e in self._events_by_op_join[k] if e.event_id != eid
-                            ]
-                            if not self._events_by_op_join[k]:
-                                del self._events_by_op_join[k]
-            else:
-                break
+        while self._timeline and self._timeline[0][0] < horizon:
+            _, eid = heapq.heappop(self._timeline)
+            self._remove_event(eid)
+
+    # ------------------------------------------------------------------
+    # Assessment
+    # ------------------------------------------------------------------
 
     def assess(self, contract_name: str | None = None) -> list[EvidenceAssessment]:
-        """Synthesize overall EvidenceAssessment for registered contracts."""
-        # Force expiration of any remaining pending obligations
+        """Synthesize overall EvidenceAssessment for registered contracts.
+
+        Pending obligations are finalized against a horizon computed here. Stream
+        state (watermark, buffers) is not modified, so ingestion can continue afterwards.
+        """
         if self._pending:
-            self._max_event_time = self._max_event_time or datetime.now(UTC)
-            self._watermark = self._max_event_time + self.max_window + self.lateness_tolerance
-            expired = self._expire_overdue_obligations()
-            for d in expired:
+            base = self._max_event_time or datetime.now(UTC)
+            forced_watermark = base + self.max_window + self.lateness_tolerance
+            for d in self._expire_overdue_obligations(forced_watermark):
                 self._target_deltas[(d.contract_name, d.target_event_id)] = d
 
         contracts_to_assess = (
@@ -670,20 +746,18 @@ class StreamingContractEvaluator:
                 continue
 
             target_deltas = [
-                self._target_deltas.get((cname, t.event_id))
+                self._target_deltas[(cname, t.event_id)]
                 for t in target_evts
                 if (cname, t.event_id) in self._target_deltas
             ]
 
-            # Aggregate verdict priority: REFUTED > INCONCLUSIVE > CONFLICTING > SUPPORTED
-            refuted = [d for d in target_deltas if d and d.verdict == EvidenceVerdict.REFUTED]
-            inconclusive = [
-                d for d in target_deltas if d and d.verdict == EvidenceVerdict.INCONCLUSIVE
-            ]
+            # Aggregate priority: REFUTED > INCONCLUSIVE > CONFLICTING > SUPPORTED
+            refuted = [d for d in target_deltas if d.verdict == EvidenceVerdict.REFUTED]
+            inconclusive = [d for d in target_deltas if d.verdict == EvidenceVerdict.INCONCLUSIVE]
             conflicting = [
-                d for d in target_deltas if d and d.verdict == EvidenceVerdict.CONFLICTING_EVIDENCE
+                d for d in target_deltas if d.verdict == EvidenceVerdict.CONFLICTING_EVIDENCE
             ]
-            supported = [d for d in target_deltas if d and d.verdict == EvidenceVerdict.SUPPORTED]
+            supported = [d for d in target_deltas if d.verdict == EvidenceVerdict.SUPPORTED]
 
             if refuted:
                 refute_ids: list[str] = []
