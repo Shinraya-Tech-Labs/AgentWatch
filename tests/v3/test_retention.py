@@ -121,7 +121,17 @@ def test_cli_evidence_purge_rejects_zero_days(tmp_path, sink):
 
     r = CliRunner().invoke(
         app,
-        ["evidence", "purge", "--older-than-days", "0", "--reason", "test", "--yes", "--store", url],
+        [
+            "evidence",
+            "purge",
+            "--older-than-days",
+            "0",
+            "--reason",
+            "test",
+            "--yes",
+            "--store",
+            url,
+        ],
     )
     assert r.exit_code != 0
 
