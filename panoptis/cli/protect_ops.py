@@ -287,7 +287,9 @@ def register(protect_app: typer.Typer) -> None:
             ..., "--digest", help="the action_digest shown by 'approvals list' (what you approve)"
         ),
         by: str | None = typer.Option(None, "--by", help="Operator recording the decision"),
-        comment: str | None = typer.Option(None, "--comment", help="Optional note attached to the decision"),
+        comment: str | None = typer.Option(
+            None, "--comment", help="Optional note attached to the decision"
+        ),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,
@@ -299,9 +301,13 @@ def register(protect_app: typer.Typer) -> None:
     @approvals_app.command("reject")
     def reject(
         request_id: str = typer.Argument(...),
-        digest: str = typer.Option(..., "--digest", help="Verify the approval digest before rejecting"),
+        digest: str = typer.Option(
+            ..., "--digest", help="Verify the approval digest before rejecting"
+        ),
         by: str | None = typer.Option(None, "--by", help="Operator recording the decision"),
-        comment: str | None = typer.Option(None, "--comment", help="Optional note attached to the decision"),
+        comment: str | None = typer.Option(
+            None, "--comment", help="Optional note attached to the decision"
+        ),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,

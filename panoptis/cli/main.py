@@ -3061,10 +3061,14 @@ def claude_hook_uninstall(
 
 @claude_hook_app.command("print")
 def claude_hook_print(
-    on_failure_block: bool = typer.Option(False, "--on-failure-block", help="Block the tool call if hook execution fails"),
+    on_failure_block: bool = typer.Option(
+        False, "--on-failure-block", help="Block the tool call if hook execution fails"
+    ),
     approvals: str = typer.Option("dashboard", "--approvals", help=_APPROVALS_HELP),
     timeout: int | None = typer.Option(None, "--timeout", help="Hook timeout in seconds."),
-    approval_timeout: float | None = typer.Option(None, "--approval-timeout", help="Seconds to wait for approval before timing out"),
+    approval_timeout: float | None = typer.Option(
+        None, "--approval-timeout", help="Seconds to wait for approval before timing out"
+    ),
 ) -> None:
     """Print the settings JSON (for `claude --settings`)."""
     from panoptis.protect import claude_hook

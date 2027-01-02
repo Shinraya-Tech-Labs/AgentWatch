@@ -1322,7 +1322,9 @@ def evidence_verify_bundle(
 def evidence_proof(
     obs_id: str = typer.Argument(..., help="the record's observation id"),
     store: str | None = STORE_OPTION,
-    output: Path | None = typer.Option(None, "--output", "-o", help="Path to write the output file"),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Path to write the output file"
+    ),
     tenant: str = typer.Option("default", "--tenant", help="tenant that owns the observation"),
 ) -> None:
     """The inclusion proof of one sealed record (verify with verifier.py --proof)."""
@@ -1339,7 +1341,8 @@ def evidence_proof(
 @evidence_app.command("seal")
 @_guard
 def evidence_seal(
-    store: str | None = STORE_OPTION, tenant: str = typer.Option("default", "--tenant", help="Tenant ID")
+    store: str | None = STORE_OPTION,
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
     """Seal pending observations into hash-chained segments."""
     from panoptis.storage.store import Store
@@ -1351,9 +1354,13 @@ def evidence_seal(
 @evidence_app.command("purge")
 @_guard
 def evidence_purge(
-    older_than_days: int = typer.Option(..., "--older-than-days", min=1, help="Purge evidence older than this many days"),
+    older_than_days: int = typer.Option(
+        ..., "--older-than-days", min=1, help="Purge evidence older than this many days"
+    ),
     reason: str = typer.Option(..., "--reason", help="Reason for this action"),
-    yes: bool = typer.Option(False, "--yes", help="Confirm the irreversible action without prompting"),
+    yes: bool = typer.Option(
+        False, "--yes", help="Confirm the irreversible action without prompting"
+    ),
     store: str | None = STORE_OPTION,
     tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
@@ -1383,7 +1390,9 @@ def evidence_purge(
 def evidence_erase_subject(
     subject: str = typer.Argument(..., help="value of the declared subject_id"),
     reason: str = typer.Option(..., "--reason", help="Reason for this action"),
-    yes: bool = typer.Option(False, "--yes", help="Confirm the irreversible action without prompting"),
+    yes: bool = typer.Option(
+        False, "--yes", help="Confirm the irreversible action without prompting"
+    ),
     store: str | None = STORE_OPTION,
     tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
