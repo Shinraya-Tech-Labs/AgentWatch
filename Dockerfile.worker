@@ -8,13 +8,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY . .
-RUN pip wheel --no-cache-dir --wheel-dir /wheels .
+# [postgres]: the v3 evidence store's driver (seal_segments/purge_segments share Postgres)
+RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[postgres]"
 
 FROM python:3.12-slim AS runtime
-RUN useradd --create-home --uid 10001 panoptis
+RUN useradd --create-home --uid 10001 panoptis \
+    && mkdir -p /data/blobs && chown -R panoptis /data
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 USER panoptis
+
+HEALTHCHECK --interval=30s --timeout=15s --start-period=30s --retries=3 \
+    CMD celery -A panoptis.tasks.celery_app inspect ping -d "celery@$(python -c 'import socket; print(socket.gethostname())')" --timeout 5 || exit 1
 
 # Default CMD is the celery worker; the worker service in docker-compose
 # supplies the broker and database URLs through environment variables.

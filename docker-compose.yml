@@ -87,6 +87,12 @@ services:
       DATABASE_URL: postgresql+asyncpg://panoptis:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/panoptis
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/1
+      AGENTWATCH_ENV: production
+      # v3 evidence store: share the Postgres store and blob volume with api
+      AGENTWATCH_STORE: postgresql+psycopg://panoptis:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/panoptis
+      AGENTWATCH_BLOB_DIR: /data/blobs
+    volumes:
+      - panoptis_blobs:/data/blobs
     depends_on:
       postgres:
         condition: service_healthy
