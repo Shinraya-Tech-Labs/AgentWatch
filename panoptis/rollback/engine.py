@@ -7,6 +7,7 @@ git-backed checkpoints, and transactional execution tracking.
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -97,23 +98,46 @@ class FilesystemSnapshot:
         snapshot_dir.mkdir(parents=True, exist_ok=True)
         out_path = snapshot_dir / f"{checkpoint_id}.tar.gz"
 
-        exclude = exclude_patterns or [
-            ".git",
-            "__pycache__",
-            "*.pyc",
-            "node_modules",
-            ".agentwatch",
-            "*.log",
-            "*.tmp",
-        ]
+        exclude = (
+            exclude_patterns
+            if exclude_patterns is not None
+            else [
+                ".git",
+                "__pycache__",
+                "*.pyc",
+                "node_modules",
+                ".agentwatch",
+                "*.log",
+                "*.tmp",
+            ]
+        )
 
         def _create() -> None:
             with tarfile.open(out_path, "w:gz") as tar:
 
                 def filter_fn(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
-                    for pat in exclude:
-                        if pat.lstrip("*.") in member.name:
-                            return None
+                    raw = member.name.replace("\\", "/")
+                    parts = PurePosixPath(raw).parts
+                    if not parts:
+                        return member
+                    rel = "/".join(parts)
+                    for raw_pat in exclude:
+                        pat = raw_pat.replace("\\", "/")
+                        while pat.startswith("./"):
+                            pat = pat[2:]
+                        pat = pat.strip("/")
+                        if not pat:
+                            continue
+                        candidates = (pat, pat[3:]) if pat.startswith("**/") else (pat,)
+                        for cand in candidates:
+                            if "/" in cand:
+                                if fnmatch.fnmatch(rel, cand) or any(
+                                    fnmatch.fnmatch("/".join(parts[:i]), cand)
+                                    for i in range(1, len(parts) + 1)
+                                ):
+                                    return None
+                            elif any(fnmatch.fnmatch(part, cand) for part in parts):
+                                return None
                     return member
 
                 tar.add(str(source_path), arcname=".", filter=filter_fn)
