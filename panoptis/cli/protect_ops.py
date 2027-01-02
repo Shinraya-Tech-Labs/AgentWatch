@@ -176,7 +176,7 @@ def register(protect_app: typer.Typer) -> None:
         stage: str | None = typer.Option(
             None, "--stage", help="threat | rbac | loop | intent | hitl | killswitch | …"
         ),
-        limit: int = typer.Option(20, "--limit"),
+        limit: int = typer.Option(20, "--limit", min=1),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,
