@@ -194,3 +194,20 @@ def test_helm_values_have_no_default_password():
     values = yaml.safe_load((ROOT / "helm" / "values.yaml").read_text(encoding="utf-8"))
     assert "password" not in values.get("postgres", {})
     assert values["secrets"]["existingSecret"] == ""
+
+
+def test_worker_dockerfile_and_compose_share_postgres_store():
+    import yaml
+
+    dockerfile = (ROOT / "Dockerfile.worker").read_text(encoding="utf-8")
+    assert '".[postgres]"' in dockerfile
+    assert "/data/blobs" in dockerfile
+    assert "HEALTHCHECK" in dockerfile
+    assert "inspect ping" in dockerfile
+
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    api = compose["services"]["api"]
+    worker = compose["services"]["worker"]
+    for key in ("AGENTWATCH_ENV", "AGENTWATCH_STORE", "AGENTWATCH_BLOB_DIR"):
+        assert worker["environment"][key] == api["environment"][key]
+    assert "panoptis_blobs:/data/blobs" in worker["volumes"]
