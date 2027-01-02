@@ -311,6 +311,15 @@ command: panoptis observe
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param system kind=TyperOption type=str required=False default=None flags=--system help='System name recorded on the run.'
 
+command: panoptis policy-simulate
+    help: Compare recorded tool-call decisions with a policy without executing tools.
+    short_help: Compare recorded tool-call decisions with an alternative policy.
+    param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Machine-readable JSON output.'
+    param policy kind=TyperOption type=path required=True default=None flags=--policy help='Alternative YAML policy file.'
+    param run kind=TyperArgument type=str required=True default=None flags=run help="Recorded run id/prefix, name, 'latest' or 'latest~N'"
+    param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant that owns the recorded run.'
+
 command: panoptis protect
     help: PANOPTIS security engine, guardrails, compliance, and evidence.
     short_help: 

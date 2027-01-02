@@ -31,11 +31,11 @@ evidence_app = typer.Typer(
 )
 
 
-def _ws(store: str | None, process: bool = True) -> Any:
+def _ws(store: str | None, process: bool = True, tenant_id: str = "default") -> Any:
     from panoptis.query.workspace import Workspace
     from panoptis.runtime.engine import Engine
 
-    return Workspace(Engine(store), process=process)
+    return Workspace(Engine(store), tenant_id=tenant_id, process=process)
 
 
 def _out(data: Any) -> None:
@@ -855,6 +855,235 @@ def counterfactual(
     _out(res["estimate"])
 
 
+def _policy_decision_name(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower().replace("-", "_")
+    if normalized in {"allow", "allowed", "permit", "permitted", "log_only"}:
+        return "allow"
+    if normalized in {"block", "blocked", "deny", "denied"}:
+        return "block"
+    if normalized in {
+        "approval",
+        "approved_required",
+        "approval_required",
+        "escalated",
+        "escalate",
+        "require_approval",
+        "requires_approval",
+        "pause_and_alert",
+    }:
+        return "approval"
+    return None
+
+
+def _original_policy_decision(event: dict[str, Any], evidence: list[dict[str, Any]]) -> str | None:
+    attributes = event.get("attributes") or {}
+    for key in ("policy_decision", "safety_decision", "decision"):
+        decision = _policy_decision_name(attributes.get(key))
+        if decision:
+            return decision
+
+    for observation in evidence:
+        payload = observation.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        for key in ("policy_decision", "safety_decision", "decision"):
+            decision = _policy_decision_name(payload.get(key))
+            if decision:
+                return decision
+        safety = payload.get("safety")
+        if isinstance(safety, dict):
+            if safety.get("blocked") is True:
+                return "block"
+            if safety.get("requires_approval") is True:
+                return "approval"
+            if "blocked" in safety or "requires_approval" in safety:
+                return "allow"
+    return None
+
+
+def _recorded_tool_call(
+    event: dict[str, Any], evidence: list[dict[str, Any]]
+) -> tuple[str, dict[str, Any], str | None]:
+    tool_name = str(event.get("operation") or "unknown")
+    arguments: dict[str, Any] = {}
+    raw_command = (event.get("attributes") or {}).get("raw_command")
+    for observation in evidence:
+        payload = observation.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        call = payload.get("tool_call")
+        if isinstance(call, dict):
+            tool_name = str(call.get("tool_name") or tool_name)
+            args = call.get("arguments")
+            arguments = args if isinstance(args, dict) else {}
+            raw_command = call.get("raw_command") or raw_command
+            return tool_name, arguments, raw_command
+        message = payload.get("message")
+        if isinstance(message, dict) and message.get("method") == "tools/call":
+            params = message.get("params") or {}
+            if isinstance(params, dict):
+                tool_name = str(params.get("name") or tool_name)
+                args = params.get("arguments")
+                arguments = args if isinstance(args, dict) else {}
+                raw_command = params.get("raw_command") or raw_command
+                return tool_name, arguments, raw_command
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    tool_name = str(block.get("name") or tool_name)
+                    args = block.get("input")
+                    arguments = args if isinstance(args, dict) else {}
+                    raw_command = block.get("raw_command") or raw_command
+                    return tool_name, arguments, raw_command
+        if payload.get("kind") == "TOOL_INVOCATION":
+            tool_name = str(payload.get("operation") or tool_name)
+            attrs = payload.get("attributes") or {}
+            raw_command = attrs.get("raw_command") or raw_command
+            for item in payload.get("inputs") or []:
+                if isinstance(item, dict) and item.get("role") == "arguments":
+                    args = item.get("value")
+                    arguments = args if isinstance(args, dict) else {}
+                    return tool_name, arguments, raw_command
+    return tool_name, arguments, raw_command
+
+
+def _recorded_policy_context(evidence: list[dict[str, Any]]) -> dict[str, Any]:
+    from panoptis.core.schema import AgentFramework, ConfidenceData, RiskLevel, SafetyCheckData
+
+    context: dict[str, Any] = {}
+    for observation in evidence:
+        payload = observation.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        framework = payload.get("framework")
+        if isinstance(framework, str):
+            try:
+                context["framework"] = AgentFramework(framework.lower())
+            except ValueError:
+                pass
+        step = payload.get("step_number")
+        if isinstance(step, int) and not isinstance(step, bool):
+            context["step_number"] = step
+        confidence = payload.get("confidence")
+        if isinstance(confidence, dict) and isinstance(
+            confidence.get("overall_score"), (int, float)
+        ):
+            context["confidence"] = ConfidenceData(overall_score=float(confidence["overall_score"]))
+        safety = payload.get("safety")
+        if isinstance(safety, dict) and isinstance(safety.get("risk_score"), (int, float)):
+            try:
+                risk_level = RiskLevel(str(safety.get("risk_level", "low")).lower())
+            except ValueError:
+                risk_level = RiskLevel.LOW
+            context["safety"] = SafetyCheckData(
+                risk_level=risk_level,
+                risk_score=float(safety["risk_score"]),
+                blocked=bool(safety.get("blocked", False)),
+                requires_approval=bool(safety.get("requires_approval", False)),
+            )
+    return context
+
+
+@_guard
+def policy_simulate(
+    run: str = typer.Argument(..., help="Recorded run id/prefix, name, 'latest' or 'latest~N'"),
+    policy: Path = typer.Option(
+        ..., "--policy", exists=True, readable=True, help="Alternative YAML policy file."
+    ),
+    store: str | None = STORE_OPTION,
+    tenant: str = typer.Option("default", "--tenant", help="Tenant that owns the recorded run."),
+    as_json: bool = JSON_OPTION,
+) -> None:
+    """Compare recorded tool-call decisions with a policy without executing tools."""
+    from panoptis.core.policy_dsl import PolicyAction
+    from panoptis.core.policy_loader import load_policy_engine
+    from panoptis.core.schema import AgentEvent, EventType, ToolCallData
+
+    try:
+        policy_engine = load_policy_engine(policy)
+    except OSError as exc:
+        _fail(f"cannot read policy file {policy}: {exc}")
+
+    ws = _ws(store, process=False, tenant_id=tenant)
+    recorded_run = ws.resolve_run(run)
+    events = ws.events(recorded_run["run_id"], kind="TOOL_INVOCATION")
+    comparisons: list[dict[str, Any]] = []
+    for event in events:
+        evidence = ws.event_evidence(event["event_id"])
+        tool_name, arguments, raw_command = _recorded_tool_call(event, evidence)
+        tool_call = (
+            ToolCallData(tool_name=tool_name, arguments=arguments, raw_command=raw_command)
+            if raw_command
+            else ToolCallData.from_dict(tool_name, arguments)
+        )
+        policy_event = AgentEvent(
+            session_id=str(recorded_run["run_id"]),
+            agent_id=str(event.get("actor") or "recorded-agent"),
+            event_type=EventType.TOOL_CALL,
+            tool_call=tool_call,
+            **_recorded_policy_context(evidence),
+        )
+        decision = policy_engine.evaluate(policy_event)
+        simulated = (
+            "block"
+            if decision.action == PolicyAction.BLOCK
+            else "approval"
+            if decision.action in (PolicyAction.REQUIRE_APPROVAL, PolicyAction.PAUSE_AND_ALERT)
+            else "allow"
+        )
+        original = _original_policy_decision(event, evidence)
+        comparisons.append(
+            {
+                "event_id": event["event_id"],
+                "tool_name": tool_name,
+                "original_decision": original,
+                "simulated_decision": simulated,
+                "matched_rule": (
+                    (decision.matched_rule.label or decision.matched_rule.condition)
+                    if decision.matched_rule
+                    else None
+                ),
+                "changed": original != simulated if original is not None else None,
+            }
+        )
+
+    summary = {
+        "total_tool_calls": len(comparisons),
+        "allowed": sum(item["simulated_decision"] == "allow" for item in comparisons),
+        "blocked": sum(item["simulated_decision"] == "block" for item in comparisons),
+        "approval": sum(item["simulated_decision"] == "approval" for item in comparisons),
+        "changed": sum(item["changed"] is True for item in comparisons),
+        "uncompared": sum(item["changed"] is None for item in comparisons),
+    }
+    report = {"run_id": recorded_run["run_id"], "summary": summary, "events": comparisons}
+    if as_json:
+        _out(report)
+        return
+
+    console.print(f"Policy simulation for run {recorded_run['run_id']}")
+    console.print(
+        f"{summary['total_tool_calls']} tool calls: {summary['allowed']} allow, "
+        f"{summary['blocked']} block, {summary['approval']} approval, "
+        f"{summary['changed']} changed, {summary['uncompared']} without an original decision"
+    )
+    table = Table(title="policy decision comparison")
+    for column in ("event", "tool", "recorded", "simulated", "rule", "changed"):
+        table.add_column(column)
+    for item in comparisons:
+        table.add_row(
+            _short(item["event_id"]),
+            item["tool_name"],
+            item["original_decision"] or "unknown",
+            item["simulated_decision"],
+            item["matched_rule"] or "-",
+            "yes" if item["changed"] is True else "no" if item["changed"] is False else "unknown",
+        )
+    console.print(table)
+
+
 @_guard
 def states(
     runs_: list[str] = typer.Argument(None, metavar="RUNS", help="runs (default: all)"),
@@ -1222,6 +1451,7 @@ V3_COMMANDS = [
     branch,
     branches,
     counterfactual,
+    policy_simulate,
     states,
     forecast,
     query,
@@ -1232,12 +1462,21 @@ V3_COMMANDS = [
 
 def register(app: typer.Typer) -> None:
     for fn in V3_COMMANDS:
-        name = fn.__name__.rstrip("_")
-        is_visible = name in ("inspect", "replay")
+        name = "policy-simulate" if fn is policy_simulate else fn.__name__.rstrip("_")
+        is_visible = name in ("inspect", "replay", "policy-simulate")
         settings = (
             {"ignore_unknown_options": True, "allow_interspersed_args": False}
             if fn is observe
             else None
         )
-        app.command(name=name, context_settings=settings, hidden=not is_visible)(fn)
+        app.command(
+            name=name,
+            context_settings=settings,
+            hidden=not is_visible,
+            short_help=(
+                "Compare recorded tool-call decisions with an alternative policy."
+                if fn is policy_simulate
+                else None
+            ),
+        )(fn)
     app.add_typer(evidence_app, hidden=True)
