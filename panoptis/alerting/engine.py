@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,6 +14,23 @@ from panoptis.core.schema import AgentEvent, RiskLevel
 from panoptis.security.abuse_detection import AbuseEvent
 
 logger = logging.getLogger(__name__)
+
+_sending_webhook: ContextVar[bool] = ContextVar("sending_webhook", default=False)
+
+
+class _RedactWebhookURL(logging.Filter):
+    """httpx logs each request URL at INFO, and a webhook URL can hold a secret token."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if _sending_webhook.get() and isinstance(record.args, tuple):
+            record.args = tuple(
+                f"{a.scheme}://{a.host}/[redacted]" if isinstance(a, httpx.URL) else a
+                for a in record.args
+            )
+        return True
+
+
+logging.getLogger("httpx").addFilter(_RedactWebhookURL())
 
 
 @dataclass
@@ -204,7 +222,11 @@ class AlertingEngine:
         async with httpx.AsyncClient(timeout=5.0) as client:
             for attempt in range(max_retries):
                 try:
-                    response = await client.post(url, content=payload_bytes, headers=headers)
+                    token = _sending_webhook.set(True)
+                    try:
+                        response = await client.post(url, content=payload_bytes, headers=headers)
+                    finally:
+                        _sending_webhook.reset(token)
                     response.raise_for_status()
                     return True
                 except Exception as exc:
