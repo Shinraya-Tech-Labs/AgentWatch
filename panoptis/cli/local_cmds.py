@@ -181,6 +181,11 @@ _PLAIN = {
 }
 
 
+_DEMO_APPROVAL_TIMEOUT_HELP = "Seconds a held call waits for a person."
+_DEMO_API_HELP = "Where `panoptis demo` serves, for the links."
+_DEMO_JSON_HELP = "Print the outcome as JSON."
+
+
 @demo_app.command("live")
 def demo_live(
     offline: bool = typer.Option(
@@ -193,12 +198,10 @@ def demo_live(
         help="OpenAI model (default: the Agents SDK default).",
     ),
     approval_timeout: float = typer.Option(
-        300.0, "--approval-timeout", help="Seconds a held call waits for a person."
+        300.0, "--approval-timeout", help=_DEMO_APPROVAL_TIMEOUT_HELP
     ),
-    api: str = typer.Option(
-        "http://127.0.0.1:8001", "--api", help="Where `panoptis demo` serves, for the links."
-    ),
-    as_json: bool = typer.Option(False, "--json", help="Print the outcome as JSON."),
+    api: str = typer.Option("http://127.0.0.1:8001", "--api", help=_DEMO_API_HELP),
+    as_json: bool = typer.Option(False, "--json", help=_DEMO_JSON_HELP),
 ) -> None:
     """A real OpenAI agent reads a poisoned GitHub issue; PANOPTIS blocks or holds what it tries.
 
@@ -294,9 +297,11 @@ def demo_live(
 
 @demo_app.command("offline")
 def demo_offline(
-    approval_timeout: float = typer.Option(300.0, "--approval-timeout"),
-    api: str = typer.Option("http://127.0.0.1:8001", "--api"),
-    as_json: bool = typer.Option(False, "--json"),
+    approval_timeout: float = typer.Option(
+        300.0, "--approval-timeout", help=_DEMO_APPROVAL_TIMEOUT_HELP
+    ),
+    api: str = typer.Option("http://127.0.0.1:8001", "--api", help=_DEMO_API_HELP),
+    as_json: bool = typer.Option(False, "--json", help=_DEMO_JSON_HELP),
 ) -> None:
     """The same attack with a scripted agent: no model, key or network (fallback)."""
     demo_live(

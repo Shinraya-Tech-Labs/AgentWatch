@@ -130,13 +130,34 @@ def main(args: list[str] | None = None) -> Any:
         theme: str | None = None
         if "--theme" in argv:
             t_idx = argv.index("--theme")
-            if t_idx + 1 < len(argv):
-                theme = argv[t_idx + 1]
+            if t_idx + 1 >= len(argv) or argv[t_idx + 1].startswith("-"):
+                print("Error: --theme needs a value", file=sys.stderr)
+                return 2
+            from panopti.themes import ThemeManager
+
+            theme = argv[t_idx + 1].strip().lower()
+            themes = ThemeManager.list_themes()
+            if theme not in themes:
+                print(
+                    f"Error: unknown theme '{argv[t_idx + 1]}' (choose: {', '.join(themes)})",
+                    file=sys.stderr,
+                )
+                return 2
         kill_file: str | None = None
-        if "--kill-file" in argv:
-            k_idx = argv.index("--kill-file")
-            if k_idx + 1 < len(argv):
+        for k_idx, arg in enumerate(argv):
+            if arg != "--kill-file":
+                continue
+            if (
+                k_idx + 1 >= len(argv)
+                or not argv[k_idx + 1]
+                or argv[k_idx + 1] in ("--fast", "--no-color", "--theme", "--kill-file")
+            ):
+                print("Error: --kill-file needs a value", file=sys.stderr)
+                return 2
+            if kill_file is None:
                 kill_file = argv[k_idx + 1]
+        from panopti.demo import run_interactive_demo
+
         return run_interactive_demo(fast=fast, no_color=no_color, theme=theme, kill_file=kill_file)
 
     if argv and argv[0] == "doctor":
@@ -148,7 +169,7 @@ def main(args: list[str] | None = None) -> Any:
         diag = run_diagnostics()
         print_banner()
         print(format_doctor_report(diag))
-        return 0
+        return 0 if diag.get("status") == "healthy" else 1
 
     if argv and argv[0] == "bench":
         usage = "Usage: panopti bench [--iterations <n>]  (default 10000)"
@@ -185,8 +206,21 @@ def main(args: list[str] | None = None) -> Any:
         profile_name = "devops"
         if "--profile" in argv:
             idx = argv.index("--profile")
-            if idx + 1 < len(argv):
-                profile_name = argv[idx + 1]
+            if idx + 1 >= len(argv) or argv[idx + 1].startswith("-"):
+                print("Error: --profile needs a value", file=sys.stderr)
+                return 2
+            profile_name = argv[idx + 1].strip().lower()
+        from panopti.presets.profiles import PROFILES
+
+        if profile_name not in PROFILES:
+            choices = ", ".join(sorted(PROFILES))
+            print(
+                f"Error: unknown profile '{profile_name}' (choose: {choices})",
+                file=sys.stderr,
+            )
+            return 2
+        from panopti.presets.profiles import get_profile
+
         prof = get_profile(profile_name)
 
         try:
@@ -261,11 +295,29 @@ def main(args: list[str] | None = None) -> Any:
             return 0
         if len(argv) >= 2 and argv[1] == "report":
             return _attest_report(argv[2:])
-        if len(argv) >= 3 and argv[1] == "verify":
-            filepath = argv[2]
-            # --key: an explicit key; otherwise the configured keyring (AGENTWATCH_ATTEST_KEYS).
-            # There is no default key.
-            key = argv[4] if len(argv) >= 5 and argv[3] in ("-k", "--key") else None
+        if len(argv) >= 2 and argv[1] == "verify":
+            usage = "Usage: panopti attest verify <seal_file.json> [--key <secret_key>]"
+            rest = argv[2:]
+            filepath: str | None = None
+            key: str | None = None
+            i = 0
+            while i < len(rest):
+                arg = rest[i]
+                if arg in ("-k", "--key"):
+                    if i + 1 >= len(rest):
+                        print(f"Error: {arg} needs a value\n{usage}", file=sys.stderr)
+                        return 1
+                    key = rest[i + 1]
+                    i += 2
+                elif arg.startswith("-") or filepath is not None:
+                    print(f"Error: unexpected argument '{arg}'\n{usage}", file=sys.stderr)
+                    return 1
+                else:
+                    filepath = arg
+                    i += 1
+            if filepath is None:
+                print(usage, file=sys.stderr)
+                return 1
             try:
                 from panopti.attest import AttestationEngine, PanoptiAttestationSeal
                 from panopti.attest_keys import AttestationKeyError, keyring_from_env

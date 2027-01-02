@@ -9,6 +9,8 @@ any group.
 > group — `animator.py` in particular is an internal presentation helper, not a
 > command.
 
+For the unified `panopti` terminal command center (`demo`, `doctor`, `top`/`live`, `bench`, `witness verify`, `attest`, `replay`, and `synth`), see [Panopti CLI Commands](panopti.md).
+
 ## Top-level commands
 
 | Command | Description |
