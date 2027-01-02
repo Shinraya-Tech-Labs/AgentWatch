@@ -3094,6 +3094,50 @@ def claude_hook_print(
     typer.echo(json.dumps(doc, indent=2))
 
 
+# ── pre-flight event validation ──────────────────────────────────────────────────────
+
+
+@app.command(name="validate")
+def validate_events(
+    file: Path = typer.Argument(..., help="JSONL file containing event envelopes"),
+) -> None:
+    """Validate event/evidence envelopes and per-stream timestamp ordering."""
+    from panoptis.validation.envelope import validate_event_stream
+
+    def iter_events():
+        try:
+            with file.open("r", encoding="utf-8") as handle:
+                for line_number, raw_line in enumerate(handle, start=1):
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        value = json.loads(raw_line)
+                    except json.JSONDecodeError as exc:
+                        console.print(
+                            f"[red]Invalid JSON on line {line_number}:[/red] {exc.msg}"
+                        )
+                        raise typer.Exit(1) from exc
+                    if not isinstance(value, dict):
+                        console.print(
+                            f"[red]Invalid envelope on line {line_number}:[/red] expected an object"
+                        )
+                        raise typer.Exit(1)
+                    yield value
+        except OSError as exc:
+            console.print(f"[red]Could not read {file}:[/red] {exc}")
+            raise typer.Exit(1) from exc
+
+    report = validate_event_stream(iter_events())
+    console.print(f"Events: {report.total}")
+    console.print(f"Valid: {report.valid_count}")
+    for warning in report.warnings:
+        console.print(
+            f"[yellow]{warning.code}[/yellow] {warning.message} (event={warning.event_id})"
+        )
+    if not report.valid:
+        raise typer.Exit(1)
+
+
 # ── MCP gateway (TO-023) ──────────────────────────────────────────────────────────────
 
 

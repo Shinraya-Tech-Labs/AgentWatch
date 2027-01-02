@@ -887,6 +887,11 @@ command: panoptis upgrade
     param no_browser kind=TyperOption type=boolean required=False default=False flags=--no-browser help='Print the checkout URL instead of opening a browser.'
     param show_status kind=TyperOption type=boolean required=False default=False flags=--status help='Show the current entitlement status and exit.'
 
+command: panoptis validate
+    help: Validate event/evidence envelopes and per-stream timestamp ordering.
+    short_help: 
+    param file kind=TyperArgument type=path required=True default=None flags=file help='JSONL file containing event envelopes'
+
 command: panoptis version
     help: Show PANOPTIS version and diagnostics.
     short_help: 
