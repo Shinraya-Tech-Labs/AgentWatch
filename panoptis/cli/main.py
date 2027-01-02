@@ -281,8 +281,26 @@ def _load_session_file(path: Path):
     if not path.exists():
         console.print(f"[red]File not found: {path}[/red]")
         raise typer.Exit(1)
-    with open(path) as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot read session file {path}: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+
+def _parse_session_file(path: Path):
+    """Load a session file and build its session and events."""
+    from panoptis.core.schema import AgentEvent, AgentSession
+
+    data = _load_session_file(path)
+    try:
+        session = AgentSession(**data["session"])
+        events = [AgentEvent(**e) for e in data["events"]]
+    except (KeyError, TypeError, ValueError) as exc:
+        typer.echo(f"Invalid session file {path}: {exc}", err=True)
+        raise typer.Exit(1) from None
+    return session, events
 
 
 # ─────────────────────────────────────────────
@@ -559,12 +577,9 @@ def replay(
     """[bold]Replay[/bold] a captured session step-by-step."""
 
     async def _run() -> None:
-        from panoptis.core.schema import AgentEvent, AgentSession
         from panoptis.replay.engine import ReplayEngine, ReplaySpeed
 
-        data = _load_session_file(session_file)
-        session = AgentSession(**data["session"])
-        events = [AgentEvent(**e) for e in data["events"]]
+        session, events = _parse_session_file(session_file)
 
         engine = ReplayEngine()
         rs = engine.load_from_events(session, events)
@@ -961,12 +976,9 @@ def confidence(
 ) -> None:
     """[bold]Score[/bold] execution confidence and detect anomalies for a session."""
 
-    from panoptis.core.schema import AgentEvent, AgentSession
     from panoptis.scoring.confidence import ConfidenceScorer
 
-    data = _load_session_file(session_file)
-    session = AgentSession(**data["session"])
-    events = [AgentEvent(**e) for e in data["events"]]
+    session, events = _parse_session_file(session_file)
 
     scorer = ConfidenceScorer()
     result = scorer.score(events, goal=session.goal)
