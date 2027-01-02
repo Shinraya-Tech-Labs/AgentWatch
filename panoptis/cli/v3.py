@@ -1254,7 +1254,7 @@ def v3_health(store: str | None = None) -> list[tuple[str, str, str]]:
 def evidence_verify(
     store: str | None = STORE_OPTION,
     seal: bool = typer.Option(True, "--seal/--no-seal", help="seal pending observations first"),
-    tenant: str = typer.Option("default", "--tenant"),
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
     expect_head: str | None = typer.Option(
         None, "--expect-head", help="SEQ:SEGMENT_HASH known from elsewhere (truncation check)"
     ),
@@ -1284,7 +1284,7 @@ def evidence_verify(
 def evidence_export(
     output: Path = typer.Option(..., "--output", "-o", help="bundle file to write"),
     store: str | None = STORE_OPTION,
-    tenant: str = typer.Option("default", "--tenant"),
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
     seal: bool = typer.Option(True, "--seal/--no-seal", help="seal pending observations first"),
 ) -> None:
     """Export sealed evidence for independent verification (panoptis/evidence/verifier.py)."""
@@ -1322,7 +1322,9 @@ def evidence_verify_bundle(
 def evidence_proof(
     obs_id: str = typer.Argument(..., help="the record's observation id"),
     store: str | None = STORE_OPTION,
-    output: Path | None = typer.Option(None, "--output", "-o"),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Path to write the output file"
+    ),
     tenant: str = typer.Option("default", "--tenant", help="tenant that owns the observation"),
 ) -> None:
     """The inclusion proof of one sealed record (verify with verifier.py --proof)."""
@@ -1339,7 +1341,8 @@ def evidence_proof(
 @evidence_app.command("seal")
 @_guard
 def evidence_seal(
-    store: str | None = STORE_OPTION, tenant: str = typer.Option("default", "--tenant")
+    store: str | None = STORE_OPTION,
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
     """Seal pending observations into hash-chained segments."""
     from panoptis.storage.store import Store
@@ -1351,11 +1354,15 @@ def evidence_seal(
 @evidence_app.command("purge")
 @_guard
 def evidence_purge(
-    older_than_days: int = typer.Option(..., "--older-than-days", min=1),
-    reason: str = typer.Option(..., "--reason"),
-    yes: bool = typer.Option(False, "--yes"),
+    older_than_days: int = typer.Option(
+        ..., "--older-than-days", min=1, help="Purge evidence older than this many days"
+    ),
+    reason: str = typer.Option(..., "--reason", help="Reason for this action"),
+    yes: bool = typer.Option(
+        False, "--yes", help="Confirm the irreversible action without prompting"
+    ),
     store: str | None = STORE_OPTION,
-    tenant: str = typer.Option("default", "--tenant"),
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
     """Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved)."""
     from datetime import UTC, datetime, timedelta
@@ -1382,10 +1389,12 @@ def evidence_purge(
 @_guard
 def evidence_erase_subject(
     subject: str = typer.Argument(..., help="value of the declared subject_id"),
-    reason: str = typer.Option(..., "--reason"),
-    yes: bool = typer.Option(False, "--yes"),
+    reason: str = typer.Option(..., "--reason", help="Reason for this action"),
+    yes: bool = typer.Option(
+        False, "--yes", help="Confirm the irreversible action without prompting"
+    ),
     store: str | None = STORE_OPTION,
-    tenant: str = typer.Option("default", "--tenant"),
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
     """Crypto-shred a data subject: destroy its key and purge derived copies (irreversible)."""
     from panoptis.runtime.engine import Engine

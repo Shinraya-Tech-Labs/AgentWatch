@@ -171,12 +171,12 @@ def register(protect_app: typer.Typer) -> None:
         verdict: str | None = typer.Option(
             None, "--verdict", help="allow | block | escalate_hitl | mutate_and_allow"
         ),
-        tool: str | None = typer.Option(None, "--tool"),
-        agent: str | None = typer.Option(None, "--agent"),
+        tool: str | None = typer.Option(None, "--tool", help="Filter by tool name"),
+        agent: str | None = typer.Option(None, "--agent", help="Filter by agent ID"),
         stage: str | None = typer.Option(
             None, "--stage", help="threat | rbac | loop | intent | hitl | killswitch | …"
         ),
-        limit: int = typer.Option(20, "--limit"),
+        limit: int = typer.Option(20, "--limit", help="Maximum number of entries to return"),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,
@@ -286,8 +286,10 @@ def register(protect_app: typer.Typer) -> None:
         digest: str = typer.Option(
             ..., "--digest", help="the action_digest shown by 'approvals list' (what you approve)"
         ),
-        by: str | None = typer.Option(None, "--by"),
-        comment: str | None = typer.Option(None, "--comment"),
+        by: str | None = typer.Option(None, "--by", help="Operator recording the decision"),
+        comment: str | None = typer.Option(
+            None, "--comment", help="Optional note attached to the decision"
+        ),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,
@@ -299,9 +301,13 @@ def register(protect_app: typer.Typer) -> None:
     @approvals_app.command("reject")
     def reject(
         request_id: str = typer.Argument(...),
-        digest: str = typer.Option(..., "--digest"),
-        by: str | None = typer.Option(None, "--by"),
-        comment: str | None = typer.Option(None, "--comment"),
+        digest: str = typer.Option(
+            ..., "--digest", help="Verify the approval digest before rejecting"
+        ),
+        by: str | None = typer.Option(None, "--by", help="Operator recording the decision"),
+        comment: str | None = typer.Option(
+            None, "--comment", help="Optional note attached to the decision"
+        ),
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
         store: str | None = STORE_OPTION,
@@ -361,7 +367,7 @@ def register(protect_app: typer.Typer) -> None:
     @rbac_app.command("permissions")
     def rbac_permissions(
         agent: str = typer.Argument(...),
-        policy: Path | None = typer.Option(None, "--policy"),
+        policy: Path | None = typer.Option(None, "--policy", help="Path to the RBAC policy file"),
         tenant: str = TENANT_OPTION,
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
@@ -378,7 +384,7 @@ def register(protect_app: typer.Typer) -> None:
         agent: str = typer.Argument(...),
         tool: str = typer.Argument(...),
         arguments: str = typer.Option("{}", "--args", help="tool arguments as JSON"),
-        policy: Path | None = typer.Option(None, "--policy"),
+        policy: Path | None = typer.Option(None, "--policy", help="Path to the RBAC policy file"),
         tenant: str = TENANT_OPTION,
         api: str | None = API_OPTION,
         key: str | None = KEY_OPTION,
