@@ -19,6 +19,7 @@ def _event(
         "interp_id": "interp",
         "normalizer": "test@1",
         "derived_from": [],
+        "status": "OK",
         "kind": "TOOL_INVOCATION",
         "operation": "tool.call",
         "time": {
@@ -185,3 +186,33 @@ def test_valid_count_counts_invalid_events_not_individual_warnings() -> None:
     report = validate_event_stream([{"event_id": "e1"}])
     assert report.total == 1
     assert report.valid_count == 0
+
+
+def test_invalid_event_kind_and_derived_from_types_are_reported() -> None:
+    event = _event("e1", datetime.now(UTC))
+    event["kind"] = "NOT_A_REAL_KIND"
+    event["derived_from"] = "obs-1"
+    report = validate_event_stream([event])
+    assert any("kind" in warning.message for warning in report.warnings)
+    assert any("derived_from" in warning.message for warning in report.warnings)
+
+
+def test_missing_obs_id_is_reported_for_evidence_shaped_envelope() -> None:
+    event = _evidence()
+    event.pop("obs_id")
+    report = validate_event_stream([event])
+    assert any("obs_id" in warning.message for warning in report.warnings)
+    assert not any("event_id" in warning.message for warning in report.warnings)
+
+
+def test_evidence_ordering_uses_observed_at_not_received_at() -> None:
+    first = _evidence()
+    second = _evidence()
+    first["obs_id"] = "obs-1"
+    second["obs_id"] = "obs-2"
+    first["received_at"] = "2026-01-01T00:00:01+00:00"
+    second["received_at"] = "2026-01-01T00:00:02+00:00"
+    first["observed_at"] = "2026-01-01T00:00:05+00:00"
+    second["observed_at"] = "2026-01-01T00:00:00+00:00"
+    report = validate_event_stream([first, second])
+    assert any(w.code == "CLOCK_SKEW_DETECTED" for w in report.warnings)
