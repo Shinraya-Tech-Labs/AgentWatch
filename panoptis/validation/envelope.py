@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from panoptis.events.model import EventKind, EventStatus
+
 JITTER_TOLERANCE_SECONDS = 1.0
 _EVENT_FIELDS = (
     "event_id",
@@ -17,6 +19,7 @@ _EVENT_FIELDS = (
     "derived_from",
     "kind",
     "operation",
+    "status",
     "time",
 )
 _EVIDENCE_FIELDS = (
@@ -83,7 +86,6 @@ def _stream_key(event: Mapping[str, Any], ordering_key: Any = None) -> str | Non
     if isinstance(run, (list, tuple)) and run:
         return ":".join(map(str, run))
 
-    # Normalizer keys are emitted as <source-or-trace-id>:<event-sequence>.
     if isinstance(ordering_key, str) and ":" in ordering_key:
         stream, _, _sequence = ordering_key.rpartition(":")
         return stream or None
@@ -94,7 +96,7 @@ def validate_event_stream(
     events: Iterable[dict[str, Any]],
     jitter_tolerance_seconds: float = JITTER_TOLERANCE_SECONDS,
 ) -> ValidationReport:
-    """Validate envelopes, duplicate IDs, timestamps, and per-stream ordering."""
+    """Validate envelope schemas, duplicate IDs, timestamps, and per-stream ordering."""
     if (
         not isinstance(jitter_tolerance_seconds, (int, float))
         or not math.isfinite(jitter_tolerance_seconds)
@@ -113,9 +115,12 @@ def validate_event_stream(
             )
             continue
 
-        evidence = "obs_id" in event and "event_id" not in event
+        evidence = "event_id" not in event and any(
+            name in event for name in ("obs_id", "sensor", "source_kind", "received_at", "clock")
+        )
         required = _EVIDENCE_FIELDS if evidence else _EVENT_FIELDS
-        identifier = event.get("obs_id" if evidence else "event_id")
+        id_field = "obs_id" if evidence else "event_id"
+        identifier = event.get(id_field)
         identifier = str(identifier) if identifier is not None else None
         invalid = False
 
@@ -133,49 +138,87 @@ def validate_event_stream(
                 warn("DUPLICATE_EVENT_ID", f"Duplicate identifier '{identifier}'.")
             seen.add(identifier)
 
+        stream: Any = None
+        ordering_field: str | None = None
+        timestamp_fields: list[tuple[str, Any]] = []
+
         if evidence:
+            for name in ("obs_id", "tenant_id", "source_kind", "payload_sha256"):
+                if event.get(name) is not None and not isinstance(event[name], str):
+                    warn("INVALID_FIELD_TYPE", f"Field '{name}' must be a string.")
+
             sensor = event.get("sensor")
             if not isinstance(sensor, Mapping):
                 warn("MISSING_FIELD", "Field 'sensor' must be a mapping.")
                 sensor = {}
             for name in ("sensor_type", "sensor_version", "instance_id"):
-                if sensor.get(name) is None:
-                    warn("MISSING_FIELD", f"Missing required field 'sensor.{name}'.")
+                value = sensor.get(name)
+                if not isinstance(value, str) or not value:
+                    warn("INVALID_FIELD_TYPE", f"Field 'sensor.{name}' must be a non-empty string.")
 
             clock = event.get("clock")
             if not isinstance(clock, Mapping):
                 warn("MISSING_FIELD", "Field 'clock' must be a mapping.")
-            elif clock.get("source") is None:
-                warn("MISSING_FIELD", "Missing required field 'clock.source'.")
+            elif not isinstance(clock.get("source"), str) or not clock.get("source"):
+                warn("INVALID_FIELD_TYPE", "Field 'clock.source' must be a non-empty string.")
 
             stream = sensor.get("instance_id")
-            timestamp_fields = [("received_at", event.get("received_at"))]
+            timestamp_fields.append(("received_at", event.get("received_at")))
             if event.get("observed_at") is not None:
                 timestamp_fields.append(("observed_at", event.get("observed_at")))
+                ordering_field = "observed_at"
         else:
+            for name in ("event_id", "tenant_id", "interp_id", "normalizer", "operation"):
+                value = event.get(name)
+                if value is not None and (not isinstance(value, str) or not value):
+                    warn("INVALID_FIELD_TYPE", f"Field '{name}' must be a non-empty string.")
+
+            parents = event.get("derived_from")
+            if parents is not None and (
+                not isinstance(parents, (list, tuple))
+                or any(not isinstance(parent, str) for parent in parents)
+            ):
+                warn("INVALID_FIELD_TYPE", "Field 'derived_from' must be a list of strings.")
+
+            if event.get("kind") is not None:
+                try:
+                    EventKind(event["kind"])
+                except (TypeError, ValueError):
+                    warn("INVALID_FIELD_TYPE", "Field 'kind' must be a valid EventKind value.")
+
+            if event.get("status") is not None:
+                try:
+                    EventStatus(event["status"])
+                except (TypeError, ValueError):
+                    warn("INVALID_FIELD_TYPE", "Field 'status' must be a valid EventStatus value.")
+
             temporal = event.get("time")
             if not isinstance(temporal, Mapping):
                 warn("MISSING_FIELD", "Field 'time' must be a mapping.")
                 temporal = {}
-
+            else:
+                if temporal.get("basis") is not None and not isinstance(temporal["basis"], str):
+                    warn("INVALID_FIELD_TYPE", "Field 'time.basis' must be a string.")
+                if temporal.get("ordering_key") is not None and not isinstance(
+                    temporal["ordering_key"], str
+                ):
+                    warn("INVALID_FIELD_TYPE", "Field 'time.ordering_key' must be a string.")
             stream = _stream_key(event, temporal.get("ordering_key"))
-            timestamp_fields = []
-            # TemporalInfo.start/end are optional, but supplied values must be valid.
             for name in ("start", "end"):
                 if temporal.get(name) is not None:
                     timestamp_fields.append((f"time.{name}", temporal[name]))
+            ordering_field = "time.start"
 
         for field_name, raw_time in timestamp_fields:
+            if raw_time is None:
+                if field_name == "received_at":
+                    warn("MISSING_FIELD", "Missing required field 'received_at'.")
+                continue
             stamp = _timestamp(raw_time)
             if stamp is None:
-                warn(
-                    "INVALID_TIMESTAMP",
-                    f"Timestamp field '{field_name}' is not valid ISO-8601.",
-                )
+                warn("INVALID_TIMESTAMP", f"Timestamp field '{field_name}' is not valid ISO-8601.")
                 continue
-
-            # Event ordering is based on the event start. Evidence uses received_at.
-            if field_name not in ("time.start", "received_at") or not stream:
+            if field_name != ordering_field or not stream:
                 continue
 
             stream_id = str(stream)
