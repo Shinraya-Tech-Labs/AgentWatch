@@ -324,7 +324,7 @@ def register(protect_app: typer.Typer) -> None:
 
         try:
             text = file.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             _die(f"cannot read {file}: {exc}")
         try:
             p = parse_policy(text, source=str(file))
