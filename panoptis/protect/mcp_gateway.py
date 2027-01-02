@@ -30,6 +30,7 @@ import itertools
 import json
 import logging
 import os
+import shutil
 import sys
 import threading
 import uuid
@@ -482,6 +483,8 @@ async def run_stdio(
     client_in = client_in or sys.stdin.buffer
     client_out = client_out or sys.stdout.buffer
     loop = asyncio.get_running_loop()
+    if os.name == "nt" and command:
+        command = [shutil.which(command[0]) or command[0], *command[1:]]
     proc = await asyncio.create_subprocess_exec(
         *command,
         stdin=asyncio.subprocess.PIPE,
