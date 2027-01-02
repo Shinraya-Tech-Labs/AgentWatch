@@ -127,6 +127,19 @@ class TimestampInterval:
         """True iff intervals overlap (neither definitely precedes the other)."""
         return not (self.precedes(other) or other.precedes(self))
 
+    def classify(self, other: TimestampInterval) -> IntervalPrecedence:
+        """Classify the temporal relation of self relative to other.
+
+        PRECEDES if self definitely ends before other starts,
+        SUCCEEDS if other definitely ends before self starts,
+        OVERLAPS otherwise.
+        """
+        if self.precedes(other):
+            return IntervalPrecedence.PRECEDES
+        if other.precedes(self):
+            return IntervalPrecedence.SUCCEEDS
+        return IntervalPrecedence.OVERLAPS
+
     def separation_seconds_range(self, other: TimestampInterval) -> tuple[float, float]:
         """Compute the [min_delta_sec, max_delta_sec] separation from self to other.
 
@@ -262,7 +275,7 @@ class HappensBeforeGraph:
         return None
 
     def _add_edge(self, u: str, v: str) -> None:
-        """Add directed edge u -> v (u ≺ v), ignoring self-loops directly."""
+        """Add directed edge u -> v (u ≺ v), recording self-loops as cycles."""
         if u == v:
             self._has_cycle = True
             if u not in self._cycle_nodes:
@@ -289,9 +302,11 @@ class HappensBeforeGraph:
 
         if visited_count < len(all_nodes):
             self._has_cycle = True
-            # Find nodes participating in cycles (in_degree > 0)
-            cycle_nodes = sorted(u for u, deg in in_degree.items() if deg > 0)
-            self._cycle_nodes = tuple(cycle_nodes)
+            # Nodes stuck with in_degree > 0 participate in cycles.
+            # Merge with nodes already recorded as self-loops so neither is lost.
+            cycle_nodes = {u for u, deg in in_degree.items() if deg > 0}
+            cycle_nodes.update(self._cycle_nodes)
+            self._cycle_nodes = tuple(sorted(cycle_nodes))
 
         # Compute transitive reachability via DFS from each node
         for node in all_nodes:
