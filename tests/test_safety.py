@@ -1,5 +1,3 @@
-"""Phase 5 — Safety Engine tests (SAF-001..011)."""
-
 from __future__ import annotations
 
 from typing import Any
