@@ -183,6 +183,7 @@ class AlertingEngine:
     async def _post(self, url: str, payload: dict[str, Any], max_retries: int = 3) -> bool:
         import asyncio
         import json
+        from urllib.parse import urlsplit
 
         from panoptis.security.webhook_signing import generate_webhook_signature
 
@@ -207,12 +208,18 @@ class AlertingEngine:
                     response.raise_for_status()
                     return True
                 except Exception as exc:
+                    # the URL can hold a secret token: log only the host and error kind
+                    try:
+                        host = urlsplit(url).hostname
+                    except ValueError:
+                        host = "invalid URL"
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
                     logger.warning(
                         "Alert delivery failed for %s (attempt %d/%d): %s",
-                        url,
+                        host,
                         attempt + 1,
                         max_retries,
-                        exc,
+                        f"HTTP {status}" if status else type(exc).__name__,
                     )
                     if attempt < max_retries - 1:
                         await asyncio.sleep(delay)
