@@ -40,6 +40,13 @@ def desktop_config(home: Path) -> Path:
     raise AssertionError
 
 
+def config_path(home: Path, runtime: str) -> Path:
+    for rt, path, _ in d.config_locations(home):
+        if rt == runtime:
+            return path
+    raise AssertionError(runtime)
+
+
 def by_name(items: list[d.Discovery]) -> dict[str, d.Discovery]:
     return {i.name: i for i in items}
 
@@ -120,6 +127,92 @@ def test_editor_runtimes_are_unsupported_but_their_servers_classified(home, tmp_
     runtimes = {(i.runtime, i.status) for i in items if i.kind == "runtime"}
     assert ("vscode", d.UNSUPPORTED) in runtimes and ("windsurf", d.UNSUPPORTED) in runtimes
     assert by_name(items)["db"].status == d.UNMONITORED
+
+
+@pytest.mark.parametrize(
+    "runtime",
+    ["gemini-cli", "antigravity", "cline", "roo-code"],
+)
+def test_new_mcp_config_locations_are_discovered(home, runtime):
+    write(
+        config_path(home, runtime),
+        {
+            "mcpServers": {
+                "fs": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-filesystem", "/w"],
+                },
+                "guarded": {
+                    "command": sys.executable,
+                    "args": [
+                        "-m",
+                        "panoptis.protect.mcp_gateway",
+                        "stdio",
+                        "--",
+                        "npx",
+                        "server-x",
+                    ],
+                },
+                "remote": {"type": "http", "url": "https://mcp.example.com/mcp?token=abc123"},
+            }
+        },
+    )
+    items = {i.runtime: i for i in d.scan_configs(home) if i.runtime == runtime}
+    assert items[runtime].status == d.UNSUPPORTED
+    servers = {i.name: i for i in d.scan_configs(home) if i.kind == "mcp_server"}
+    assert servers["fs"].runtime == runtime and servers["fs"].status == d.UNMONITORED
+    assert servers["guarded"].status == d.MONITORED
+    assert servers["remote"].status == d.UNKNOWN and "abc123" not in json.dumps(
+        servers["remote"].to_dict()
+    )
+
+
+def test_gemini_project_config_is_scanned(home, tmp_path):
+    proj = tmp_path / "proj"
+    write(
+        proj / ".gemini" / "settings.json",
+        {"mcpServers": {"db": {"command": "uvx", "args": ["mcp-server-sqlite"]}}},
+    )
+    items = d.scan_configs(home, [proj])
+    assert by_name(items)["db"].runtime == "gemini-cli"
+    assert by_name(items)["db"].status == d.UNMONITORED
+
+
+codex_toml_body = """\
+[mcp_servers.fs]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/w"]
+
+[mcp_servers.remote]
+type = "http"
+url = "https://mcp.example.com/mcp?token=abc123"
+"""
+
+
+def test_codex_home_config_is_discovered(home):
+    write(home / ".codex" / "config.toml", codex_toml_body)
+    items = d.scan_configs(home)
+    cod = next(i for i in items if i.kind == "runtime" and i.runtime == "codex")
+    assert cod.status == d.UNSUPPORTED
+    servers = {i.name: i for i in items if i.kind == "mcp_server"}
+    assert servers["fs"].runtime == "codex" and servers["fs"].status == d.UNMONITORED
+    assert servers["remote"].status == d.UNKNOWN and "abc123" not in json.dumps(
+        servers["remote"].to_dict()
+    )
+
+
+def test_codex_project_config_is_scanned(home, tmp_path):
+    proj = tmp_path / "proj"
+    write(proj / ".codex" / "config.toml", codex_toml_body)
+    items = d.scan_configs(home, [proj])
+    assert by_name(items)["fs"].runtime == "codex"
+    assert by_name(items)["fs"].status == d.UNMONITORED
+
+
+def test_codex_bad_toml_is_unknown_not_error(home):
+    write(home / ".codex" / "config.toml", "this is = [not valid toml")
+    items = d.scan_configs(home)
+    assert items and all(i.status == d.UNKNOWN for i in items) and "invalid TOML" in items[0].reason
 
 
 def test_claude_code_is_monitored_only_with_the_hook(home, tmp_path):
@@ -369,6 +462,27 @@ def test_wrap_refuses_what_it_cannot_do(tmp_path):
         d.wrap_server(cfg, "remote", apply=True)
     with pytest.raises(KeyError):
         d.wrap_server(cfg, "missing")
+
+
+def test_wrap_codex_toml(tmp_path):
+    import tomllib as _tl
+
+    cfg = tmp_path / "config.toml"
+    write(
+        cfg,
+        '[mcp_servers.fs]\ncommand = "npx"\nargs = ["-y", "server-fs", "/w"]\n',
+    )
+    before = cfg.read_text(encoding="utf-8")
+    plan = d.wrap_server(cfg, "fs")
+    assert plan["changed"] and not plan["applied"] and cfg.read_text(encoding="utf-8") == before
+    done = d.wrap_server(cfg, "fs", apply=True)
+    assert done["applied"] and Path(done["backup"]).read_text(encoding="utf-8") == before
+    doc = _tl.loads(cfg.read_text(encoding="utf-8"))
+    fs = doc["mcp_servers"]["fs"]
+    assert fs["args"][:3] == ["-m", "panoptis.protect.mcp_gateway", "stdio"] and fs["args"][
+        -5:
+    ] == ["--", "npx", "-y", "server-fs", "/w"]
+    assert d.wrap_server(cfg, "fs", apply=True)["changed"] is False  # idempotent
 
 
 def test_record_inventory_in_the_ledger(tmp_path, home):
