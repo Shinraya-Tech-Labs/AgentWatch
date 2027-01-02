@@ -8,7 +8,7 @@ Features:
 - Metric Temporal Modalities: Past (Once, Historically, Since, Previous) and Future (Eventually, Always, Until, Next).
 - Strong Kleene Three-Valued Valuation (True, False, Unknown) with open-world missingness preservation.
 - Combinatoric Witness Slicing: Extracts minimal satisfying / falsifying event and artifact IDs.
-- Resource Bounds: Polynomial join budgets with RESOURCE_EXCEEDED fail-closed semantics.
+- Resource Bounds: Trace length, quantifier depth and join budgets with RESOURCE_EXCEEDED fail-closed semantics.
 - Differential Testing Harness against reference closed-world monitors.
 """
 
@@ -19,7 +19,7 @@ import re
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -497,6 +497,10 @@ _TOKEN_SPEC = [
     ("NUMBER", r"-?\d+(?:\.\d+)?"),
     ("STRING", r'"[^"\\]*(?:\\.[^"\\]*)*"|\'[^\'\\]*(?:\\.[^\'\\]*)*\''),
     ("OP_COMP", r"==|!=|<=|>=|<|>"),
+    ("ARROW", r"->"),
+    ("AND_OP", r"&&"),
+    ("OR_OP", r"\|\|"),
+    ("NOT_OP", r"!"),
     ("DOT", r"\."),
     ("COMMA", r","),
     ("LPAREN", r"\("),
@@ -518,13 +522,17 @@ class Token:
 
 
 def _tokenize(text: str) -> list[Token]:
+    """Tokenize formula text. Any character that is not part of a token is an error."""
     tokens: list[Token] = []
-    for m in _TOKEN_RE.finditer(text):
+    pos = 0
+    while pos < len(text):
+        m = _TOKEN_RE.match(text, pos)
+        if m is None:
+            raise MFOTLParseError(f"Unexpected character {text[pos]!r} at pos {pos}")
         kind = m.lastgroup
-        val = m.group()
-        if kind == "SKIP":
-            continue
-        tokens.append(Token(kind or "IDENT", val, m.start()))
+        if kind != "SKIP":
+            tokens.append(Token(kind or "IDENT", m.group(), m.start()))
+        pos = m.end()
     tokens.append(Token("EOF", "", len(text)))
     return tokens
 
@@ -589,7 +597,7 @@ class MFOTLParser:
 
     def _parse_implies(self) -> Formula:
         left = self._parse_or()
-        if self.match("IDENT", "implies") or self.match("IDENT", "->"):
+        if self.match("IDENT", "implies") or self.match("ARROW"):
             self.consume()
             right = self._parse_formula()
             return Implies(left, right)
@@ -597,7 +605,7 @@ class MFOTLParser:
 
     def _parse_or(self) -> Formula:
         left = self._parse_and()
-        while self.match("IDENT", "or") or self.match("IDENT", "||"):
+        while self.match("IDENT", "or") or self.match("OR_OP"):
             self.consume()
             right = self._parse_and()
             left = Or(left, right)
@@ -605,7 +613,7 @@ class MFOTLParser:
 
     def _parse_and(self) -> Formula:
         left = self._parse_binary_temporal()
-        while self.match("IDENT", "and") or self.match("IDENT", "&&"):
+        while self.match("IDENT", "and") or self.match("AND_OP"):
             self.consume()
             right = self._parse_binary_temporal()
             left = And(left, right)
@@ -629,7 +637,7 @@ class MFOTLParser:
         return left
 
     def _parse_unary(self) -> Formula:
-        if self.match("IDENT", "not") or self.match("IDENT", "!"):
+        if self.match("IDENT", "not") or self.match("NOT_OP"):
             self.consume()
             return Not(self._parse_unary())
 
@@ -654,15 +662,18 @@ class MFOTLParser:
         if not self.match("LBRACKET"):
             return MetricInterval()
         self.consume("LBRACKET")
-        lower_tok = self.consume()
+        lower_tok = self.consume("NUMBER")
         lower = float(lower_tok.value)
         self.consume("COMMA")
         upper_tok = self.consume()
-        upper = (
-            float("inf")
-            if upper_tok.value.lower() in ("inf", "infinity")
-            else float(upper_tok.value)
-        )
+        if upper_tok.value.lower() in ("inf", "infinity"):
+            upper = float("inf")
+        elif upper_tok.type == "NUMBER":
+            upper = float(upper_tok.value)
+        else:
+            raise MFOTLParseError(f"Invalid interval bound '{upper_tok.value}' at pos {upper_tok.pos}")
+        if upper < lower:
+            raise MFOTLParseError(f"Empty interval [{lower}, {upper}] at pos {upper_tok.pos}")
         self.consume("RBRACKET")
         return MetricInterval(lower, upper)
 
@@ -695,6 +706,10 @@ class MFOTLParser:
             op_tok = self.consume("OP_COMP")
             term2 = self._parse_term()
             return Comparison(op_tok.value, term1, term2)
+
+        # Boolean literals used as standalone formulas
+        if isinstance(term1, Const) and isinstance(term1.value, bool):
+            return Comparison("==", Const(term1.value), Const(True))
 
         # Standalone boolean predicate or variable
         if isinstance(term1, Var):
@@ -740,6 +755,17 @@ def parse_mfotl(formula_str: str) -> Formula:
     return MFOTLParser(formula_str).parse()
 
 
+def quantifier_depth(formula: Formula) -> int:
+    """Maximum nesting depth of quantifiers in a formula."""
+    own = 1 if isinstance(formula, (Exists, Forall)) else 0
+    child_depths = [
+        quantifier_depth(value)
+        for f in fields(formula)
+        if isinstance(value := getattr(formula, f.name), Formula)
+    ]
+    return own + max(child_depths, default=0)
+
+
 # -------------------------------------------------------------------------------
 # 6. Open-World Evaluation Context & Relation Store
 # -------------------------------------------------------------------------------
@@ -767,25 +793,24 @@ class TraceDatabase:
         self.authoritative_predicates = set(authoritative_predicates or ())
         self.coverage_complete = coverage_complete
 
-        # Sort events deterministically by timestamp
+        # Events without a start time are placed at timestamp 0.0 deterministically
         def _get_ts(e: ComputationalEvent) -> float:
-            if e.time.start:
+            if e.time is not None and e.time.start is not None:
                 return e.time.start.timestamp()
             return 0.0
 
-        sorted_events = sorted(events, key=_get_ts)
+        sorted_events = sorted(events, key=lambda e: (_get_ts(e), e.event_id))
 
         # Group into temporal trace points
         ts_groups: dict[float, list[ComputationalEvent]] = defaultdict(list)
         for e in sorted_events:
-            ts = _get_ts(e)
-            ts_groups[ts].append(e)
+            ts_groups[_get_ts(e)].append(e)
 
         sorted_ts = sorted(ts_groups.keys())
         self.points: list[TracePoint] = []
         for i, ts in enumerate(sorted_ts):
             evs = ts_groups[ts]
-            dt = evs[0].time.start if evs else None
+            dt = evs[0].time.start if evs and evs[0].time is not None else None
             self.points.append(TracePoint(index=i, timestamp=ts, events=tuple(evs), time_dt=dt))
 
         # Index events by operation / name for fast predicate relational joins
@@ -824,25 +849,53 @@ class OpenWorldMFOTLMonitor:
     def evaluate(self, formula: Formula) -> WitnessSlice:
         """Evaluate formula over the entire trace database (default evaluated at final state)."""
         self._join_counter = 0
+        preflight = self._preflight(formula)
+        if preflight is not None:
+            return preflight
         if not self.trace_db.points:
             # Vacuous evaluation over empty trace
             return self._evaluate_empty(formula)
 
         last_idx = len(self.trace_db.points) - 1
-        return self._eval(formula, last_idx, {})
+        return self._guarded_eval(formula, last_idx, {})
 
     def evaluate_at(self, formula: Formula, step_idx: int) -> WitnessSlice:
         """Evaluate formula at a specific temporal step index."""
         self._join_counter = 0
+        preflight = self._preflight(formula)
+        if preflight is not None:
+            return preflight
         if not self.trace_db.points:
             return self._evaluate_empty(formula)
         step_idx = max(0, min(step_idx, len(self.trace_db.points) - 1))
-        return self._eval(formula, step_idx, {})
+        return self._guarded_eval(formula, step_idx, {})
+
+    def _exhausted(self, msg: str) -> WitnessSlice:
+        """Fail-closed (UNKNOWN + RESOURCE_EXCEEDED) or raise, per budget configuration."""
+        if not self.budget.fail_closed:
+            raise ResourceExceededError(msg)
+        return WitnessSlice.resource_exhausted(msg)
+
+    def _preflight(self, formula: Formula) -> WitnessSlice | None:
+        """Enforce static budgets before any evaluation work begins."""
+        steps = len(self.trace_db.points)
+        if steps > self.budget.max_trace_steps:
+            return self._exhausted(
+                f"Trace has {steps} steps, exceeding budget of {self.budget.max_trace_steps}"
+            )
+        depth = quantifier_depth(formula)
+        if depth > self.budget.max_quantifier_depth:
+            return self._exhausted(
+                f"Quantifier depth {depth} exceeds budget of {self.budget.max_quantifier_depth}"
+            )
+        return None
 
     def _evaluate_empty(self, formula: Formula) -> WitnessSlice:
         if isinstance(formula, Forall):
+            # Vacuous truth is only sound when the empty trace is known to be complete
+            val = TriValued.TRUE if self.trace_db.coverage_complete else TriValued.UNKNOWN
             return WitnessSlice(
-                value=TriValued.TRUE,
+                value=val,
                 explanation="Vacuous satisfaction of universal quantifier over empty trace",
             )
         elif isinstance(formula, Exists):
@@ -856,19 +909,18 @@ class OpenWorldMFOTLMonitor:
     def _check_budget(self) -> None:
         self._join_counter += 1
         if self._join_counter > self.budget.max_join_tuples:
-            msg = f"Join cardinality exceeded budget of {self.budget.max_join_tuples} tuples"
-            if not self.budget.fail_closed:
-                raise ResourceExceededError(msg)
-            raise ResourceExceededError(msg)
+            raise ResourceExceededError(
+                f"Join cardinality exceeded budget of {self.budget.max_join_tuples} tuples"
+            )
 
-    def _eval(self, formula: Formula, step: int, env: dict[str, Any]) -> WitnessSlice:
+    def _guarded_eval(self, formula: Formula, step: int, env: dict[str, Any]) -> WitnessSlice:
         try:
             self._check_budget()
         except ResourceExceededError as e:
-            if not self.budget.fail_closed:
-                raise
-            return WitnessSlice.resource_exhausted(str(e))
+            return self._exhausted(str(e))
+        return self._eval(formula, step, env)
 
+    def _eval(self, formula: Formula, step: int, env: dict[str, Any]) -> WitnessSlice:
         # -- Atomic Predicate --------------------------------------------------
         if isinstance(formula, Predicate):
             return self._eval_predicate(formula, step, env)
@@ -879,25 +931,26 @@ class OpenWorldMFOTLMonitor:
 
         # -- Boolean Connectives -----------------------------------------------
         elif isinstance(formula, Not):
-            inner = self._eval(formula.inner, step, env)
+            inner = self._guarded_eval(formula.inner, step, env)
+            if inner.resource_exceeded:
+                return inner
             return WitnessSlice(
                 value=kleene_not(inner.value),
                 event_ids=inner.event_ids,
                 artifact_ids=inner.artifact_ids,
                 bindings=inner.bindings,
                 explanation=f"not ({inner.explanation})",
-                resource_exceeded=inner.resource_exceeded,
             )
 
         elif isinstance(formula, And):
-            left = self._eval(formula.left, step, env)
+            left = self._guarded_eval(formula.left, step, env)
             if left.resource_exceeded:
                 return left
             if left.value == TriValued.FALSE:
                 # Minimal counter-example: left conjunct already falsifies
                 return left
 
-            right = self._eval(formula.right, step, env)
+            right = self._guarded_eval(formula.right, step, env)
             if right.resource_exceeded:
                 return right
             if right.value == TriValued.FALSE:
@@ -913,14 +966,14 @@ class OpenWorldMFOTLMonitor:
             )
 
         elif isinstance(formula, Or):
-            left = self._eval(formula.left, step, env)
+            left = self._guarded_eval(formula.left, step, env)
             if left.resource_exceeded:
                 return left
             if left.value == TriValued.TRUE:
                 # Minimal witness: left branch satisfies
                 return left
 
-            right = self._eval(formula.right, step, env)
+            right = self._guarded_eval(formula.right, step, env)
             if right.resource_exceeded:
                 return right
             if right.value == TriValued.TRUE:
@@ -937,11 +990,11 @@ class OpenWorldMFOTLMonitor:
 
         elif isinstance(formula, Implies):
             # A implies B === not A or B
-            left = self._eval(formula.antecedent, step, env)
+            left = self._guarded_eval(formula.antecedent, step, env)
             if left.resource_exceeded:
                 return left
             if left.value == TriValued.FALSE:
-                # Antecedent false => implication vacuously satisfied!
+                # Antecedent false => implication vacuously satisfied
                 return WitnessSlice(
                     value=TriValued.TRUE,
                     event_ids=left.event_ids,
@@ -949,7 +1002,7 @@ class OpenWorldMFOTLMonitor:
                     explanation=f"Antecedent refuted ({left.explanation}); implication holds vacuously",
                 )
 
-            right = self._eval(formula.consequent, step, env)
+            right = self._guarded_eval(formula.consequent, step, env)
             if right.resource_exceeded:
                 return right
 
@@ -972,7 +1025,9 @@ class OpenWorldMFOTLMonitor:
         # -- Past Metric Temporal Modalities -----------------------------------
         elif isinstance(formula, Previous):
             if step <= 0:
-                return WitnessSlice(value=TriValued.FALSE, explanation="No previous step exists")
+                # No earlier state: closed traces refute, open traces leave it UNKNOWN
+                val = TriValued.FALSE if self.trace_db.coverage_complete else TriValued.UNKNOWN
+                return WitnessSlice(value=val, explanation="No previous step exists")
             prev_ts = self.trace_db.points[step - 1].timestamp
             cur_ts = self.trace_db.points[step].timestamp
             delta = cur_ts - prev_ts
@@ -981,7 +1036,7 @@ class OpenWorldMFOTLMonitor:
                     value=TriValued.FALSE,
                     explanation=f"Delta {delta}s not in interval {formula.interval}",
                 )
-            return self._eval(formula.inner, step - 1, env)
+            return self._guarded_eval(formula.inner, step - 1, env)
 
         elif isinstance(formula, Once):
             return self._eval_once(formula, step, env)
@@ -1005,7 +1060,7 @@ class OpenWorldMFOTLMonitor:
                     value=TriValued.FALSE,
                     explanation=f"Delta {delta}s not in interval {formula.interval}",
                 )
-            return self._eval(formula.inner, step + 1, env)
+            return self._guarded_eval(formula.inner, step + 1, env)
 
         elif isinstance(formula, Eventually):
             return self._eval_eventually(formula, step, env)
@@ -1165,12 +1220,11 @@ class OpenWorldMFOTLMonitor:
     def _eval_exists(self, formula: Exists, step: int, env: dict[str, Any]) -> WitnessSlice:
         domain = self._get_domain(formula.var)
         saw_unknown = False
-        unknown_reasons: list[str] = []
 
         for candidate in domain:
             new_env = dict(env)
             new_env[formula.var] = candidate
-            res = self._eval(formula.formula, step, new_env)
+            res = self._guarded_eval(formula.formula, step, new_env)
 
             if res.resource_exceeded:
                 return res
@@ -1185,11 +1239,10 @@ class OpenWorldMFOTLMonitor:
                 )
             elif res.value == TriValued.UNKNOWN:
                 saw_unknown = True
-                unknown_reasons.append(res.explanation)
 
         # No observed candidate satisfied the formula.
-        # Under open-world semantics: if domain/coverage is incomplete or any sub-evaluation was UNKNOWN,
-        # we cannot collapse to FALSE!
+        # Under open-world semantics: if coverage is incomplete or any sub-evaluation
+        # was UNKNOWN, we cannot collapse to FALSE.
         if saw_unknown or not self.trace_db.coverage_complete:
             return WitnessSlice(
                 value=TriValued.UNKNOWN,
@@ -1214,7 +1267,7 @@ class OpenWorldMFOTLMonitor:
         for candidate in domain:
             new_env = dict(env)
             new_env[formula.var] = candidate
-            res = self._eval(formula.formula, step, new_env)
+            res = self._guarded_eval(formula.formula, step, new_env)
 
             if res.resource_exceeded:
                 return res
@@ -1263,7 +1316,7 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            res = self._eval(formula.inner, j, env)
+            res = self._guarded_eval(formula.inner, j, env)
             if res.resource_exceeded:
                 return res
             if res.value == TriValued.TRUE:
@@ -1302,7 +1355,7 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            res = self._eval(formula.inner, j, env)
+            res = self._guarded_eval(formula.inner, j, env)
             if res.resource_exceeded:
                 return res
             if res.value == TriValued.FALSE:
@@ -1332,9 +1385,10 @@ class OpenWorldMFOTLMonitor:
         )
 
     def _eval_since(self, formula: Since, step: int, env: dict[str, Any]) -> WitnessSlice:
+        """phi Since[I] psi: psi held at some j within I, and phi held at every k in (j, step]."""
         cur_ts = self.trace_db.points[step].timestamp
+        saw_unknown = False
 
-        # Search backwards for a step j where formula.right holds within interval
         for j in range(step, -1, -1):
             past_ts = self.trace_db.points[j].timestamp
             delta = cur_ts - past_ts
@@ -1343,30 +1397,45 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            right_res = self._eval(formula.right, j, env)
-            if right_res.value == TriValued.TRUE:
-                # Check that formula.left holds at all steps k strictly between j and step: j < k <= step
-                left_ok = True
-                saw_left_unknown = False
-                left_events: set[str] = set()
-                for k in range(j + 1, step + 1):
-                    left_res = self._eval(formula.left, k, env)
-                    if left_res.value == TriValued.FALSE:
-                        left_ok = False
-                        break
-                    elif left_res.value == TriValued.UNKNOWN:
-                        saw_left_unknown = True
-                    left_events |= left_res.event_ids
+            right_res = self._guarded_eval(formula.right, j, env)
+            if right_res.resource_exceeded:
+                return right_res
+            if right_res.value == TriValued.FALSE:
+                continue
+            if right_res.value == TriValued.UNKNOWN:
+                saw_unknown = True
+                continue
 
-                if left_ok and not saw_left_unknown:
-                    return WitnessSlice(
-                        value=TriValued.TRUE,
-                        event_ids=right_res.event_ids | left_events,
-                        artifact_ids=right_res.artifact_ids,
-                        explanation=f"Since operator satisfied from step {j} to {step}",
-                    )
+            # psi is TRUE at j: check phi across (j, step]
+            left_ok = True
+            saw_left_unknown = False
+            left_events: set[str] = set()
+            for k in range(j + 1, step + 1):
+                left_res = self._guarded_eval(formula.left, k, env)
+                if left_res.resource_exceeded:
+                    return left_res
+                if left_res.value == TriValued.FALSE:
+                    left_ok = False
+                    break
+                if left_res.value == TriValued.UNKNOWN:
+                    saw_left_unknown = True
+                left_events |= left_res.event_ids
 
-        val = TriValued.UNKNOWN if not self.trace_db.coverage_complete else TriValued.FALSE
+            if left_ok and not saw_left_unknown:
+                return WitnessSlice(
+                    value=TriValued.TRUE,
+                    event_ids=right_res.event_ids | frozenset(left_events),
+                    artifact_ids=right_res.artifact_ids,
+                    explanation=f"Since operator satisfied from step {j} to {step}",
+                )
+            if left_ok:
+                saw_unknown = True
+
+        val = (
+            TriValued.UNKNOWN
+            if saw_unknown or not self.trace_db.coverage_complete
+            else TriValued.FALSE
+        )
         return WitnessSlice(value=val, explanation="Since condition not satisfied")
 
     def _eval_eventually(self, formula: Eventually, step: int, env: dict[str, Any]) -> WitnessSlice:
@@ -1381,7 +1450,7 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            res = self._eval(formula.inner, j, env)
+            res = self._guarded_eval(formula.inner, j, env)
             if res.resource_exceeded:
                 return res
             if res.value == TriValued.TRUE:
@@ -1418,7 +1487,7 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            res = self._eval(formula.inner, j, env)
+            res = self._guarded_eval(formula.inner, j, env)
             if res.resource_exceeded:
                 return res
             if res.value == TriValued.FALSE:
@@ -1448,7 +1517,9 @@ class OpenWorldMFOTLMonitor:
         )
 
     def _eval_until(self, formula: Until, step: int, env: dict[str, Any]) -> WitnessSlice:
+        """phi Until[I] psi: psi holds at some j >= step within I, and phi holds at every k in [step, j)."""
         cur_ts = self.trace_db.points[step].timestamp
+        saw_unknown = False
 
         for j in range(step, len(self.trace_db.points)):
             future_ts = self.trace_db.points[j].timestamp
@@ -1458,29 +1529,45 @@ class OpenWorldMFOTLMonitor:
             if not formula.interval.contains(delta):
                 continue
 
-            right_res = self._eval(formula.right, j, env)
-            if right_res.value == TriValued.TRUE:
-                left_ok = True
-                saw_left_unknown = False
-                left_events: set[str] = set()
-                for k in range(step, j):
-                    left_res = self._eval(formula.left, k, env)
-                    if left_res.value == TriValued.FALSE:
-                        left_ok = False
-                        break
-                    elif left_res.value == TriValued.UNKNOWN:
-                        saw_left_unknown = True
-                    left_events |= left_res.event_ids
+            right_res = self._guarded_eval(formula.right, j, env)
+            if right_res.resource_exceeded:
+                return right_res
+            if right_res.value == TriValued.FALSE:
+                continue
+            if right_res.value == TriValued.UNKNOWN:
+                saw_unknown = True
+                continue
 
-                if left_ok and not saw_left_unknown:
-                    return WitnessSlice(
-                        value=TriValued.TRUE,
-                        event_ids=right_res.event_ids | left_events,
-                        artifact_ids=right_res.artifact_ids,
-                        explanation=f"Until operator satisfied from step {step} to {j}",
-                    )
+            # psi is TRUE at j: check phi across [step, j)
+            left_ok = True
+            saw_left_unknown = False
+            left_events: set[str] = set()
+            for k in range(step, j):
+                left_res = self._guarded_eval(formula.left, k, env)
+                if left_res.resource_exceeded:
+                    return left_res
+                if left_res.value == TriValued.FALSE:
+                    left_ok = False
+                    break
+                if left_res.value == TriValued.UNKNOWN:
+                    saw_left_unknown = True
+                left_events |= left_res.event_ids
 
-        val = TriValued.UNKNOWN if not self.trace_db.coverage_complete else TriValued.FALSE
+            if left_ok and not saw_left_unknown:
+                return WitnessSlice(
+                    value=TriValued.TRUE,
+                    event_ids=right_res.event_ids | frozenset(left_events),
+                    artifact_ids=right_res.artifact_ids,
+                    explanation=f"Until operator satisfied from step {step} to {j}",
+                )
+            if left_ok:
+                saw_unknown = True
+
+        val = (
+            TriValued.UNKNOWN
+            if saw_unknown or not self.trace_db.coverage_complete
+            else TriValued.FALSE
+        )
         return WitnessSlice(value=val, explanation="Until condition not satisfied")
 
 
@@ -1493,7 +1580,8 @@ class ReferenceMFOTLMonitor:
     """Standard closed-world reference monitor for differential testing.
 
     Evaluates formulas assuming strict closed-world semantics (no UNKNOWN state).
-    Used to verify equivalence on complete traces.
+    Used to verify equivalence on complete traces. Unsupported nodes raise
+    NotImplementedError rather than silently returning a value.
     """
 
     def __init__(self, trace_db: TraceDatabase) -> None:
@@ -1539,7 +1627,7 @@ class ReferenceMFOTLMonitor:
                 return bool(left_val > right_val)
             if formula.op == ">=":
                 return bool(left_val >= right_val)
-            return False
+            raise NotImplementedError(f"Unknown comparison operator {formula.op}")
 
         elif isinstance(formula, Not):
             return not self._eval(formula.inner, step, env)
@@ -1571,6 +1659,22 @@ class ReferenceMFOTLMonitor:
                     return False
             return True
 
+        elif isinstance(formula, Previous):
+            if step <= 0:
+                return False
+            delta = self.trace_db.points[step].timestamp - self.trace_db.points[step - 1].timestamp
+            if not formula.interval.contains(delta):
+                return False
+            return self._eval(formula.inner, step - 1, env)
+
+        elif isinstance(formula, Next):
+            if step >= len(self.trace_db.points) - 1:
+                return False
+            delta = self.trace_db.points[step + 1].timestamp - self.trace_db.points[step].timestamp
+            if not formula.interval.contains(delta):
+                return False
+            return self._eval(formula.inner, step + 1, env)
+
         elif isinstance(formula, Once):
             cur_ts = self.trace_db.points[step].timestamp
             for j in range(step, -1, -1):
@@ -1590,6 +1694,20 @@ class ReferenceMFOTLMonitor:
                 if formula.interval.contains(delta) and not self._eval(formula.inner, j, env):
                     return False
             return True
+
+        elif isinstance(formula, Since):
+            cur_ts = self.trace_db.points[step].timestamp
+            for j in range(step, -1, -1):
+                delta = cur_ts - self.trace_db.points[j].timestamp
+                if delta > formula.interval.upper:
+                    break
+                if not formula.interval.contains(delta):
+                    continue
+                if self._eval(formula.right, j, env) and all(
+                    self._eval(formula.left, k, env) for k in range(j + 1, step + 1)
+                ):
+                    return True
+            return False
 
         elif isinstance(formula, Eventually):
             cur_ts = self.trace_db.points[step].timestamp
@@ -1611,4 +1729,18 @@ class ReferenceMFOTLMonitor:
                     return False
             return True
 
-        return False
+        elif isinstance(formula, Until):
+            cur_ts = self.trace_db.points[step].timestamp
+            for j in range(step, len(self.trace_db.points)):
+                delta = self.trace_db.points[j].timestamp - cur_ts
+                if delta > formula.interval.upper:
+                    break
+                if not formula.interval.contains(delta):
+                    continue
+                if self._eval(formula.right, j, env) and all(
+                    self._eval(formula.left, k, env) for k in range(step, j)
+                ):
+                    return True
+            return False
+
+        raise NotImplementedError(f"Unsupported formula AST node: {type(formula).__name__}")
