@@ -180,11 +180,11 @@ command: panoptis evidence
 command: panoptis evidence erase-subject
     help: Crypto-shred a data subject: destroy its key and purge derived copies (irreversible).
     short_help: 
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param subject kind=TyperArgument type=str required=True default=None flags=subject help='value of the declared subject_id'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
-    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
+    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help='Confirm the irreversible action without prompting'
 
 command: panoptis evidence export
     help: Export sealed evidence for independent verification (panoptis/evidence/verifier.py).
@@ -192,30 +192,30 @@ command: panoptis evidence export
     param output kind=TyperOption type=path required=True default=None flags=--output,-o help='bundle file to write'
     param seal kind=TyperOption type=boolean required=False default=True flags=--seal help='seal pending observations first'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis evidence proof
     help: The inclusion proof of one sealed record (verify with verifier.py --proof).
     short_help: 
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help="the record's observation id"
-    param output kind=TyperOption type=path required=False default=None flags=--output,-o help=''
+    param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Path to write the output file'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
     short_help: 
-    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help=''
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help='Purge evidence older than this many days'
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
-    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
+    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help='Confirm the irreversible action without prompting'
 
 command: panoptis evidence seal
     help: Seal pending observations into hash-chained segments.
     short_help: 
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis evidence show
     help: Show a raw observation exactly as stored, with its inclusion proof.
@@ -231,7 +231,7 @@ command: panoptis evidence verify
     param expect_head kind=TyperOption type=str required=False default=None flags=--expect-head help='SEQ:SEGMENT_HASH known from elsewhere (truncation check)'
     param seal kind=TyperOption type=boolean required=False default=True flags=--seal help='seal pending observations first'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis evidence verify-bundle
     help: Verify an exported bundle with the standalone verifier (no store access).
@@ -340,8 +340,8 @@ command: panoptis protect approvals approve
     help: Approve exactly the action with this digest.
     short_help: 
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
-    param by kind=TyperOption type=str required=False default=None flags=--by help=''
-    param comment kind=TyperOption type=str required=False default=None flags=--comment help=''
+    param by kind=TyperOption type=str required=False default=None flags=--by help='Operator recording the decision'
+    param comment kind=TyperOption type=str required=False default=None flags=--comment help='Optional note attached to the decision'
     param digest kind=TyperOption type=str required=True default=None flags=--digest help="the action_digest shown by 'approvals list' (what you approve)"
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
     param request_id kind=TyperArgument type=str required=True default=None flags=request_id help=''
@@ -361,9 +361,9 @@ command: panoptis protect approvals reject
     help: Reject the escalated call; it never runs.
     short_help: 
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
-    param by kind=TyperOption type=str required=False default=None flags=--by help=''
-    param comment kind=TyperOption type=str required=False default=None flags=--comment help=''
-    param digest kind=TyperOption type=str required=True default=None flags=--digest help=''
+    param by kind=TyperOption type=str required=False default=None flags=--by help='Operator recording the decision'
+    param comment kind=TyperOption type=str required=False default=None flags=--comment help='Optional note attached to the decision'
+    param digest kind=TyperOption type=str required=True default=None flags=--digest help='Verify the approval digest before rejecting'
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
     param request_id kind=TyperArgument type=str required=True default=None flags=request_id help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store for local mode (default: AGENTWATCH_STORE).'
@@ -394,9 +394,9 @@ command: panoptis protect claude-hook install
 command: panoptis protect claude-hook print
     help: Print the settings JSON (for `claude --settings`).
     short_help: 
-    param approval_timeout kind=TyperOption type=float required=False default=None flags=--approval-timeout help=''
+    param approval_timeout kind=TyperOption type=float required=False default=None flags=--approval-timeout help='Seconds to wait for approval before timing out'
     param approvals kind=TyperOption type=str required=False default='dashboard' flags=--approvals help="Who decides a call PANOPTIS holds for approval: 'dashboard' (default; a person in PANOPTIS, the call is denied on reject, timeout, or when no dashboard is running) or 'claude' (answer 'ask' and let Claude Code's own permission flow decide; in auto mode that may approve it without a person)."
-    param on_failure_block kind=TyperOption type=boolean required=False default=False flags=--on-failure-block help=''
+    param on_failure_block kind=TyperOption type=boolean required=False default=False flags=--on-failure-block help='Block the tool call if hook execution fails'
     param timeout kind=TyperOption type=int required=False default=None flags=--timeout help='Hook timeout in seconds.'
 
 command: panoptis protect claude-hook uninstall
@@ -440,7 +440,7 @@ command: panoptis protect control
 command: panoptis protect control history
     help: The control audit trail, newest first.
     short_help: 
-    param limit kind=TyperOption type=int required=False default=50 flags=--limit help=''
+    param limit kind=TyperOption type=int required=False default=50 flags=--limit help='Maximum number of entries to return'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
 
 command: panoptis protect control kill
@@ -454,26 +454,26 @@ command: panoptis protect control reset
     help: Lift the emergency stop.
     short_help: 
     param actor kind=TyperOption type=str required=False default=None flags=--actor help='Who (default: the OS user).'
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
 
 command: panoptis protect control resume-agent
     help: Resume an agent: its tool calls are allowed again.
     short_help: 
     param actor kind=TyperOption type=str required=False default=None flags=--actor help='Who (default: the OS user).'
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
     param target kind=TyperArgument type=str required=True default=None flags=target help='The agent id.'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect control resume-session
     help: Resume a session: its tool calls are allowed again.
     short_help: 
     param actor kind=TyperOption type=str required=False default=None flags=--actor help='Who (default: the OS user).'
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
     param target kind=TyperArgument type=str required=True default=None flags=target help='The session id.'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect control status
     help: Show the kill switch and the suspended agents and sessions.
@@ -485,31 +485,31 @@ command: panoptis protect control suspend-agent
     help: Suspend an agent: its tool calls are blocked.
     short_help: 
     param actor kind=TyperOption type=str required=False default=None flags=--actor help='Who (default: the OS user).'
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
     param target kind=TyperArgument type=str required=True default=None flags=target help='The agent id.'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect control suspend-session
     help: Suspend a session: its tool calls are blocked.
     short_help: 
     param actor kind=TyperOption type=str required=False default=None flags=--actor help='Who (default: the OS user).'
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store shared with the agents (default: AGENTWATCH_STORE).'
     param target kind=TyperArgument type=str required=True default=None flags=target help='The session id.'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect decisions
     help: Recent protection decisions, newest first.
     short_help: 
-    param agent kind=TyperOption type=str required=False default=None flags=--agent help=''
+    param agent kind=TyperOption type=str required=False default=None flags=--agent help='Filter by agent ID'
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
-    param limit kind=TyperOption type=int required=False default=20 flags=--limit help=''
+    param limit kind=TyperOption type=int required=False default=20 flags=--limit help='Maximum number of entries to return'
     param stage kind=TyperOption type=str required=False default=None flags=--stage help='threat | rbac | loop | intent | hitl | killswitch | …'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store for local mode (default: AGENTWATCH_STORE).'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant (local mode; in API mode the key decides).'
-    param tool kind=TyperOption type=str required=False default=None flags=--tool help=''
+    param tool kind=TyperOption type=str required=False default=None flags=--tool help='Filter by tool name'
     param verdict kind=TyperOption type=str required=False default=None flags=--verdict help='allow | block | escalate_hitl | mutate_and_allow'
 
 command: panoptis protect discover
@@ -520,7 +520,7 @@ command: panoptis protect discover
     param project kind=TyperOption type=path required=False default=[] flags=--project help='Project roots to check (.mcp.json, .claude/, .cursor/, .vscode/).'
     param record kind=TyperOption type=boolean required=False default=False flags=--record help='Store the inventory in the evidence store for the dashboard.'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Evidence store URL (default: AGENTWATCH_STORE).'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect discover wrap
     help: Rewrite one configured stdio MCP server to run behind the PANOPTIS gateway.
@@ -543,11 +543,11 @@ command: panoptis protect evidence
 command: panoptis protect evidence erase-subject
     help: Crypto-shred a data subject: destroy its key and purge derived copies (irreversible).
     short_help: 
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param subject kind=TyperArgument type=str required=True default=None flags=subject help='value of the declared subject_id'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
-    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
+    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help='Confirm the irreversible action without prompting'
 
 command: panoptis protect evidence export
     help: Export sealed evidence for independent verification (panoptis/evidence/verifier.py).
@@ -555,30 +555,30 @@ command: panoptis protect evidence export
     param output kind=TyperOption type=path required=True default=None flags=--output,-o help='bundle file to write'
     param seal kind=TyperOption type=boolean required=False default=True flags=--seal help='seal pending observations first'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect evidence proof
     help: The inclusion proof of one sealed record (verify with verifier.py --proof).
     short_help: 
     param obs_id kind=TyperArgument type=str required=True default=None flags=obs_id help="the record's observation id"
-    param output kind=TyperOption type=path required=False default=None flags=--output,-o help=''
+    param output kind=TyperOption type=path required=False default=None flags=--output,-o help='Path to write the output file'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='tenant that owns the observation'
 
 command: panoptis protect evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
     short_help: 
-    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help=''
-    param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
+    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help='Purge evidence older than this many days'
+    param reason kind=TyperOption type=str required=True default=None flags=--reason help='Reason for this action'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
-    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
+    param yes kind=TyperOption type=boolean required=False default=False flags=--yes help='Confirm the irreversible action without prompting'
 
 command: panoptis protect evidence seal
     help: Seal pending observations into hash-chained segments.
     short_help: 
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect evidence show
     help: Show a raw observation exactly as stored, with its inclusion proof.
@@ -594,7 +594,7 @@ command: panoptis protect evidence verify
     param expect_head kind=TyperOption type=str required=False default=None flags=--expect-head help='SEQ:SEGMENT_HASH known from elsewhere (truncation check)'
     param seal kind=TyperOption type=boolean required=False default=True flags=--seal help='seal pending observations first'
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
-    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
+    param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant ID'
 
 command: panoptis protect evidence verify-bundle
     help: Verify an exported bundle with the standalone verifier (no store access).
@@ -631,7 +631,7 @@ command: panoptis protect rbac check
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
     param arguments kind=TyperOption type=str required=False default='{}' flags=--args help='tool arguments as JSON'
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
-    param policy kind=TyperOption type=path required=False default=None flags=--policy help=''
+    param policy kind=TyperOption type=path required=False default=None flags=--policy help='Path to the RBAC policy file'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant (local mode; in API mode the key decides).'
     param tool kind=TyperArgument type=str required=True default=None flags=tool help=''
 
@@ -641,7 +641,7 @@ command: panoptis protect rbac permissions
     param agent kind=TyperArgument type=str required=True default=None flags=agent help=''
     param api kind=TyperOption type=str required=False default=None flags=--api help='PANOPTIS API URL (default: AGENTWATCH_API_URL; omit for local mode).'
     param key kind=TyperOption type=str required=False default=None flags=--key help='API key (default: AGENTWATCH_API_KEY). Never printed.'
-    param policy kind=TyperOption type=path required=False default=None flags=--policy help=''
+    param policy kind=TyperOption type=path required=False default=None flags=--policy help='Path to the RBAC policy file'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help='Tenant (local mode; in API mode the key decides).'
 
 command: panoptis protect rbac validate
@@ -665,7 +665,7 @@ command: panoptis protect status
 command: panoptis protect support
     help: What each integration does to a tool call: enforced before execution, or only observed.
     short_help: 
-    param as_json kind=TyperOption type=boolean required=False default=False flags=--json help=''
+    param as_json kind=TyperOption type=boolean required=False default=False flags=--json help='Output as JSON'
 
 command: panoptis provenance
     help: [bold]Provenance[/bold]: where did this information come from?

@@ -3061,10 +3061,10 @@ def claude_hook_uninstall(
 
 @claude_hook_app.command("print")
 def claude_hook_print(
-    on_failure_block: bool = typer.Option(False, "--on-failure-block"),
+    on_failure_block: bool = typer.Option(False, "--on-failure-block", help="Block the tool call if hook execution fails"),
     approvals: str = typer.Option("dashboard", "--approvals", help=_APPROVALS_HELP),
     timeout: int | None = typer.Option(None, "--timeout", help="Hook timeout in seconds."),
-    approval_timeout: float | None = typer.Option(None, "--approval-timeout"),
+    approval_timeout: float | None = typer.Option(None, "--approval-timeout", help="Seconds to wait for approval before timing out"),
 ) -> None:
     """Print the settings JSON (for `claude --settings`)."""
     from panoptis.protect import claude_hook
@@ -3130,7 +3130,7 @@ def protect_discover(
     store: str | None = typer.Option(
         None, "--store", help="Evidence store URL (default: AGENTWATCH_STORE)."
     ),
-    tenant: str = typer.Option("default", "--tenant"),
+    tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
 ) -> None:
     """Read-only inventory. Detection is not protection: only MONITORED items are enforced on."""
     if ctx.invoked_subcommand is not None:
@@ -3230,7 +3230,7 @@ def control_status(
 @control_app.command("history")
 def control_history(
     store: str | None = typer.Option(None, "--store", help=_STORE_HELP),
-    limit: int = typer.Option(50, "--limit"),
+    limit: int = typer.Option(50, "--limit", help="Maximum number of entries to return"),
 ) -> None:
     """The control audit trail, newest first."""
     typer.echo(json.dumps(_control_state(store).history(limit), indent=2, default=str))
@@ -3249,7 +3249,7 @@ def control_kill(
 
 @control_app.command("reset")
 def control_reset(
-    reason: str = typer.Option(..., "--reason"),
+    reason: str = typer.Option(..., "--reason", help="Reason for this action"),
     actor: str | None = typer.Option(None, "--actor", help="Who (default: the OS user)."),
     store: str | None = typer.Option(None, "--store", help=_STORE_HELP),
 ) -> None:
@@ -3269,8 +3269,8 @@ def _scoped_control(
 def _make_scoped(op: str, kind: str) -> Any:
     def cmd(
         target: str = typer.Argument(..., help=f"The {kind} id."),
-        reason: str = typer.Option(..., "--reason"),
-        tenant: str = typer.Option("default", "--tenant"),
+        reason: str = typer.Option(..., "--reason", help="Reason for this action"),
+        tenant: str = typer.Option("default", "--tenant", help="Tenant ID"),
         actor: str | None = typer.Option(None, "--actor", help="Who (default: the OS user)."),
         store: str | None = typer.Option(None, "--store", help=_STORE_HELP),
     ) -> None:
@@ -3291,7 +3291,7 @@ for _kind in ("agent", "session"):
 
 
 @protect_app.command("support")
-def protect_support(as_json: bool = typer.Option(False, "--json")) -> None:
+def protect_support(as_json: bool = typer.Option(False, "--json", help="Output as JSON")) -> None:
     """What each integration does to a tool call: enforced before execution, or only observed."""
     from dataclasses import asdict
 
