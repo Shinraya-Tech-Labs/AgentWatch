@@ -15,6 +15,27 @@ from panopti.witness import WitnessChain
 
 
 @pytest.mark.parametrize(
+    "command",
+    [
+        ["doctor"],
+        ["demo"],
+        ["top"],
+        ["live"],
+        ["witness", "verify"],
+        ["attest", "verify"],
+        ["attest", "report"],
+        ["replay"],
+        ["synth"],
+    ],
+)
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_cli_subcommand_help(command, flag, capsys: pytest.CaptureFixture[str]) -> None:
+    """Each documented subcommand help path exits before doing command work."""
+    assert main([*command, flag]) == 0
+    assert "Usage: panopti" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
     "args",
     [
         ["--kill-file"],
