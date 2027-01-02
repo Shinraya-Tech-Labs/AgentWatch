@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import create_engine, delete, event, func, insert, select, text, update
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from panoptis.evidence import crypto
@@ -54,10 +54,10 @@ from panoptis.storage import schema as s
 
 INLINE_PAYLOAD_LIMIT = 64 * 1024
 
-# A concurrent writer can win the idempotency race between our SELECT and INSERT. One
-# retry settles that. The cap exists because any other IntegrityError cannot be fixed by
-# retrying, and the old code recursed without one.
-MAX_APPEND_RETRIES = 3
+# A concurrent writer can win the idempotency race between our SELECT and our INSERT. One
+# retry is enough: once the conflict has resolved, a fresh read of the same keys says
+# exactly which rows are still missing, so a second retry could only repeat that read.
+MAX_APPEND_RETRIES = 1
 
 
 class ImmutableEvidenceError(RuntimeError):
@@ -145,6 +145,37 @@ def _transient_init_error(exc: Exception) -> bool:
         or "unique constraint failed" in text  # two openers inserted schema_version at once
         or "duplicate key" in text
     )
+
+
+@dataclass
+class _AppendPass:
+    """One insert attempt's outcome, keyed by each draft's index in the caller's batch.
+
+    A draft can only appear in one bucket per pass, and a retry only covers the indices a
+    previous pass left undecided, so counting the union counts every draft once.
+    """
+
+    accepted: dict[int, str] = field(default_factory=dict)
+    duplicates: dict[int, str] = field(default_factory=dict)
+    rejected: dict[int, str] = field(default_factory=dict)
+    redacted: set[int] = field(default_factory=set)
+
+    def merge(self, other: _AppendPass) -> None:
+        self.accepted.update(other.accepted)
+        self.duplicates.update(other.duplicates)
+        self.rejected.update(other.rejected)
+        self.redacted |= other.redacted
+
+
+def _is_idempotency_conflict(exc: IntegrityError) -> bool:
+    """True only for the (tenant_id, idempotency_key) unique constraint.
+
+    SQLite names the columns in the message and Postgres names the constraint, so both
+    spellings count. Anything else - a declared-id conflict, for instance - is a
+    deterministic failure that a retry cannot fix.
+    """
+    text = str(getattr(exc, "orig", exc)).lower()
+    return "uq_aw3_obs_idem" in text or ("idempotency_key" in text and "unique" in text)
 
 
 class Store:
@@ -477,26 +508,47 @@ class Store:
 
     # ── evidence: append ───────────────────────────────────────────────────
     def append(
-        self,
-        drafts: Sequence[ObservationDraft],
-        policy: PayloadPolicy = DEFAULT_POLICY,
-        *,
-        _retry: int = 0,
+        self, drafts: Sequence[ObservationDraft], policy: PayloadPolicy = DEFAULT_POLICY
     ) -> AppendResult:
         """Append observations. Idempotent on (tenant, idempotency_key)."""
+        outcome = self._append_pass(list(enumerate(drafts)), policy)
+
         result = AppendResult()
+        result.accepted = [obs_id for _, obs_id in sorted(outcome.accepted.items())]
+        seen: set[str] = set()
+        for _, obs_id in sorted(outcome.duplicates.items()):
+            if obs_id not in seen:
+                seen.add(obs_id)
+                result.duplicates.append(obs_id)
+        result.rejected = sorted(outcome.rejected.items())
+        result.redacted = len(outcome.redacted)
+        return result
+
+    def _append_pass(
+        self,
+        items: Sequence[tuple[int, ObservationDraft]],
+        policy: PayloadPolicy,
+        *,
+        retry: int = 0,
+    ) -> _AppendPass:
+        """Try to write every draft in `items`, retrying once if a writer wins the race.
+
+        `items` pairs each draft with its index in the caller's batch, so the result and
+        the retry are always reported against that batch rather than against a shorter
+        list of survivors.
+        """
+        outcome = _AppendPass()
         received = datetime.now(UTC)
         rows: list[dict[str, Any]] = []
-        # The draft and its index in the caller's batch, behind each row, in the same order.
-        written: list[tuple[int, ObservationDraft]] = []
+        written: list[tuple[int, ObservationDraft]] = []  # the draft behind each row
         id_rows: list[dict[str, Any]] = []
         keys_seen: dict[tuple[str, str], str] = {}
         rows_seen: dict[tuple[str, str], str] = {}
         key_cache: dict[tuple[str, str], tuple[str, bytes | None]] = {}
-        for i, draft in enumerate(drafts):
+        for index, draft in items:
             problem = _validate_draft(draft)
             if problem:
-                result.rejected.append((i, problem))
+                outcome.rejected[index] = problem
                 continue
             try:
                 payload, manifest = redact_payload(draft.payload, policy)
@@ -508,87 +560,86 @@ class Store:
                     redaction=manifest,
                 )
             except (TypeError, ValueError) as exc:
-                result.rejected.append((i, f"unserializable payload: {exc}"))
+                outcome.rejected[index] = f"unserializable payload: {exc}"
                 continue
             if manifest:
-                result.redacted += 1
+                outcome.redacted.add(index)
             k = (obs.tenant_id, obs.idempotency_key)
             if k in keys_seen:
-                result.duplicates.append(keys_seen[k])
+                outcome.duplicates[index] = keys_seen[k]
                 continue
             keys_seen[k] = obs.obs_id
             row = self._obs_row(obs, key_cache)
             if (obs.tenant_id, row["idempotency_key"]) in rows_seen:
-                result.duplicates.append(rows_seen[(obs.tenant_id, row["idempotency_key"])])
+                outcome.duplicates[index] = rows_seen[(obs.tenant_id, row["idempotency_key"])]
                 continue
             rows_seen[(obs.tenant_id, row["idempotency_key"])] = obs.obs_id
             rows.append(row)
-            written.append((i, draft))
+            written.append((index, draft))
             id_rows.extend(
                 {"obs_id": obs.obs_id, "key": key, "value": val[:256], "tenant_id": obs.tenant_id}
                 for key, val in obs.declared_ids_items
             )
         if not rows:
-            return result
+            return outcome
+        by_tenant: dict[str, list[str]] = {}
+        for r in rows:
+            by_tenant.setdefault(r["tenant_id"], []).append(r["idempotency_key"])
         try:
             with self.engine.begin() as conn:
-                existing: dict[tuple[str, str], str] = {}
-                by_tenant: dict[str, list[str]] = {}
-                for r in rows:
-                    by_tenant.setdefault(r["tenant_id"], []).append(r["idempotency_key"])
-                for tenant, idems in by_tenant.items():
-                    for chunk in _chunks(idems, 500):
-                        q = select(s.observations.c.idempotency_key, s.observations.c.obs_id).where(
-                            s.observations.c.tenant_id == tenant,
-                            s.observations.c.idempotency_key.in_(chunk),
-                        )
-                        for idem, oid in conn.execute(q):
-                            existing[(tenant, idem)] = oid
+                existing = self._existing_keys(conn, by_tenant)
                 fresh = [r for r in rows if (r["tenant_id"], r["idempotency_key"]) not in existing]
                 fresh_ids = {r["obs_id"] for r in fresh}
-                result.duplicates.extend(existing.values())
+                # Nothing is recorded against a draft until the transaction has committed;
+                # a rolled-back attempt must leave no trace in the result.
+                accepted: dict[int, str] = {}
+                duplicates: dict[int, str] = {}
+                for (index, _), row in zip(written, rows, strict=True):
+                    if row["obs_id"] in fresh_ids:
+                        accepted[index] = row["obs_id"]
+                    else:
+                        duplicates[index] = existing[(row["tenant_id"], row["idempotency_key"])]
                 if fresh:
                     conn.execute(insert(s.observations), fresh)
                     ids = [r for r in id_rows if r["obs_id"] in fresh_ids]
                     if ids:
                         conn.execute(insert(s.declared_ids), ids)
-                result.accepted.extend(r["obs_id"] for r in fresh)
-            return result
-        except IntegrityError:  # pragma: no cover - concurrent race on idempotency key
-            if _retry >= MAX_APPEND_RETRIES:
+            outcome.accepted.update(accepted)
+            outcome.duplicates.update(duplicates)
+            return outcome
+        except IntegrityError as exc:
+            # Only the idempotency constraint can be settled by looking again; every other
+            # IntegrityError is deterministic and must surface as it is.
+            if retry >= MAX_APPEND_RETRIES or not _is_idempotency_conflict(exc):
                 raise
-            # Keep what this pass already decided: the rejections and in-batch duplicates
-            # above are still true, and only the inserts are retried.
             with self.engine.connect() as conn:
-                existing = {}
-                for tenant, idems in by_tenant.items():
-                    for chunk in _chunks(idems, 500):
-                        q = select(s.observations.c.idempotency_key, s.observations.c.obs_id).where(
-                            s.observations.c.tenant_id == tenant,
-                            s.observations.c.idempotency_key.in_(chunk),
-                        )
-                        for idem, oid in conn.execute(q):
-                            existing[(tenant, idem)] = oid
-                result.duplicates.extend(existing.values())
-                # `rows` holds only the drafts that survived rejection and deduplication, so
-                # it is paired with them here rather than indexed by the drafts loop index.
-                remaining = [
-                    (index, draft)
-                    for (index, draft), row in zip(written, rows, strict=True)
-                    if (row["tenant_id"], row["idempotency_key"]) not in existing
-                ]
-                if remaining:
-                    res = self.append(
-                        [draft for _, draft in remaining], policy=policy, _retry=_retry + 1
-                    )
-                    result.accepted.extend(res.accepted)
-                    result.duplicates.extend(res.duplicates)
-                    result.redacted += res.redacted
-                    # The retry numbered its rejections against its own shorter list.
-                    result.rejected.extend(
-                        (remaining[position][0], reason) for position, reason in res.rejected
-                    )
-            return result
+                existing = self._existing_keys(conn, by_tenant)
+            remaining: list[tuple[int, ObservationDraft]] = []
+            for (index, draft), row in zip(written, rows, strict=True):
+                key = (row["tenant_id"], row["idempotency_key"])
+                if key in existing:
+                    outcome.duplicates[index] = existing[key]
+                else:
+                    remaining.append((index, draft))
+            if remaining:
+                outcome.merge(self._append_pass(remaining, policy, retry=retry + 1))
+            return outcome
+
+    @staticmethod
+    def _existing_keys(
+        conn: Connection, by_tenant: dict[str, list[str]]
+    ) -> dict[tuple[str, str], str]:
+        """The (tenant, idempotency_key) -> obs_id pairs already stored for these keys."""
+        existing: dict[tuple[str, str], str] = {}
+        for tenant, idems in by_tenant.items():
+            for chunk in _chunks(idems, 500):
+                q = select(s.observations.c.idempotency_key, s.observations.c.obs_id).where(
+                    s.observations.c.tenant_id == tenant,
+                    s.observations.c.idempotency_key.in_(chunk),
+                )
+                for idem, oid in conn.execute(q):
+                    existing[(tenant, idem)] = oid
+        return existing
 
     def _obs_row(
         self,
