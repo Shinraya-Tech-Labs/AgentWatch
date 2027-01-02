@@ -33,7 +33,9 @@ def _init_repo(tmp_path: Path) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_restore_stash_restores_requested_hash_and_errors_when_missing(tmp_path: Path) -> None:
+async def test_restore_stash_restores_requested_hash_and_errors_when_missing(
+    tmp_path: Path,
+) -> None:
     repo = _init_repo(tmp_path)
     cp = GitCheckpointer(repo)
 
