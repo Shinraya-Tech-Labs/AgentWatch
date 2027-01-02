@@ -97,6 +97,8 @@ def seal_segments(tenant_id: str = "default") -> dict[str, Any]:
 @_task(name="panoptis.tasks.purge_segments")
 def purge_segments(tenant_id: str = "default", older_than_days: int = 30) -> dict[str, Any]:
     """Automated retention purge for segments older than specified threshold."""
+    if older_than_days < 1:
+        raise ValueError("older_than_days must be at least 1")
     from datetime import UTC, datetime, timedelta
 
     from panoptis.storage.store import Store

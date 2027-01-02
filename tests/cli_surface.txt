@@ -205,7 +205,7 @@ command: panoptis evidence proof
 command: panoptis evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
     short_help: 
-    param older_than_days kind=TyperOption type=int required=True default=None flags=--older-than-days help=''
+    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help=''
     param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''
@@ -568,7 +568,7 @@ command: panoptis protect evidence proof
 command: panoptis protect evidence purge
     help: Retention: remove sealed segments older than N days, their payload files and derived copies (chain preserved).
     short_help: 
-    param older_than_days kind=TyperOption type=int required=True default=None flags=--older-than-days help=''
+    param older_than_days kind=TyperOption type=int range required=True default=None flags=--older-than-days help=''
     param reason kind=TyperOption type=str required=True default=None flags=--reason help=''
     param store kind=TyperOption type=str required=False default=None flags=--store help='Store URL (sqlite:///path or postgresql+psycopg://…). Default: ~/.agentwatch/agentwatch.db'
     param tenant kind=TyperOption type=str required=False default='default' flags=--tenant help=''

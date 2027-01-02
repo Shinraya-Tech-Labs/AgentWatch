@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import text
+from typer.testing import CliRunner
 
 from panoptis import instrument as aw
+from panoptis.cli.main import app
 from panoptis.runtime.engine import Engine
 from panoptis.storage.store import Store
+from panoptis.tasks import purge_segments
 
 MARKER = "purge-me-" + "x" * 100_000  # over the 64 KB inline limit: stored as a blob
 
@@ -95,5 +98,45 @@ def test_erasure_deletes_plaintext_artifact_blobs(tmp_path, sink):
         for name in blob_files(store):
             data = next(store.blobs.root.rglob(name)).read_bytes()
             assert b"purge-me-" not in data, "a plaintext copy outlived the erasure"
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("days", [0, -1])
+def test_task_purge_segments_rejects_non_positive_days(days):
+    with pytest.raises(ValueError, match="older_than_days must be at least 1"):
+        purge_segments(older_than_days=days)
+
+
+def test_cli_evidence_purge_rejects_zero_days(tmp_path, sink):
+    url = f"sqlite:///{(tmp_path / 'aw.db').as_posix()}"
+    store = Store(url)
+    engine = Engine(store)
+    record(sink, "keep-run", "small output")
+    engine.ingest(sink.drafts)
+    store.seal()
+    before = len(store.observations())
+    assert before > 0
+    store.close()
+
+    r = CliRunner().invoke(
+        app,
+        [
+            "evidence",
+            "purge",
+            "--older-than-days",
+            "0",
+            "--reason",
+            "test",
+            "--yes",
+            "--store",
+            url,
+        ],
+    )
+    assert r.exit_code != 0
+
+    store = Store(url)
+    try:
+        assert len(store.observations()) == before
     finally:
         store.close()
