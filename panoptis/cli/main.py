@@ -3065,7 +3065,6 @@ def claude_hook_print(
     typer.echo(json.dumps(doc, indent=2))
 
 
-
 # ── pre-flight event validation ──────────────────────────────────────────────────────
 
 
@@ -3085,9 +3084,7 @@ def validate_events(
                 try:
                     value = json.loads(raw_line)
                 except json.JSONDecodeError as exc:
-                    console.print(
-                        f"[red]Invalid JSON on line {line_number}:[/red] {exc.msg}"
-                    )
+                    console.print(f"[red]Invalid JSON on line {line_number}:[/red] {exc.msg}")
                     raise typer.Exit(1) from exc
                 if not isinstance(value, dict):
                     console.print(
@@ -3104,12 +3101,10 @@ def validate_events(
     console.print(f"Valid: {report.valid_count}")
     for warning in report.warnings:
         console.print(
-            f"[yellow]{warning.code}[/yellow] {warning.message} "
-            f"(event={warning.event_id})"
+            f"[yellow]{warning.code}[/yellow] {warning.message} (event={warning.event_id})"
         )
     if not report.valid:
         raise typer.Exit(1)
-
 
 
 # ── MCP gateway (TO-023) ──────────────────────────────────────────────────────────────

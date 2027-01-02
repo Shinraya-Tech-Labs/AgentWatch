@@ -56,12 +56,7 @@ def _timestamp(value: Any) -> datetime | None:
 
 
 def _stream_key(event: Mapping[str, Any], ordering_key: Any = None) -> str | None:
-    key = (
-        ordering_key
-        or event.get("thread_id")
-        or event.get("stream_id")
-        or event.get("trace_id")
-    )
+    key = ordering_key or event.get("thread_id") or event.get("stream_id") or event.get("trace_id")
     attrs = event.get("attributes")
     if not key and isinstance(attrs, Mapping):
         key = attrs.get("thread_id") or attrs.get("stream_id")
@@ -129,9 +124,7 @@ def validate_event_stream(
         else:
             temporal = event.get("time")
             raw_time = (
-                temporal.get("start")
-                if isinstance(temporal, Mapping)
-                else event.get("timestamp")
+                temporal.get("start") if isinstance(temporal, Mapping) else event.get("timestamp")
             )
             order = temporal.get("ordering_key") if isinstance(temporal, Mapping) else None
             stream = _stream_key(event, order)

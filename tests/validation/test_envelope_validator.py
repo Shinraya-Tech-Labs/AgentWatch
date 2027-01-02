@@ -39,10 +39,7 @@ def test_duplicate_event_id_is_reported() -> None:
     report = validate_event_stream(
         [_event("same", start), _event("same", start + timedelta(seconds=1))]
     )
-    assert any(
-        w.code == "DUPLICATE_EVENT_ID" and w.event_id == "same"
-        for w in report.warnings
-    )
+    assert any(w.code == "DUPLICATE_EVENT_ID" and w.event_id == "same" for w in report.warnings)
 
 
 def test_clock_skew_beyond_tolerance_is_reported() -> None:
@@ -50,10 +47,7 @@ def test_clock_skew_beyond_tolerance_is_reported() -> None:
     report = validate_event_stream(
         [_event("e1", start + timedelta(seconds=5)), _event("e2", start)]
     )
-    assert any(
-        w.code == "CLOCK_SKEW_DETECTED" and w.event_id == "e2"
-        for w in report.warnings
-    )
+    assert any(w.code == "CLOCK_SKEW_DETECTED" and w.event_id == "e2" for w in report.warnings)
 
 
 def test_small_negative_delta_within_jitter_is_accepted() -> None:
