@@ -138,6 +138,8 @@ class RateLimiter:
         backend: RateLimitBackend | None = None,
     ) -> None:
         """Configure limits; backend defaults to in-memory."""
+        if window_sec <= 0:
+            raise ValueError("window_sec must be positive (RATE_LIMIT_WINDOW_SEC)")
         self.user_limit = user_limit
         self.global_limit = global_limit
         self.window_sec = window_sec
