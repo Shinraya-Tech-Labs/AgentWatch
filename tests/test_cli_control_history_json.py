@@ -1,4 +1,5 @@
-﻿import json
+import json
+
 from typer.testing import CliRunner
 
 from panoptis.cli.main import app
