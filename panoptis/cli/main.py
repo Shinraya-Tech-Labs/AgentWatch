@@ -3075,28 +3075,30 @@ def validate_events(
     """Validate event/evidence envelopes and per-stream timestamp ordering."""
     from panoptis.validation.envelope import validate_event_stream
 
-    events: list[dict[str, Any]] = []
-    try:
-        with file.open("r", encoding="utf-8") as handle:
-            for line_number, raw_line in enumerate(handle, start=1):
-                if not raw_line.strip():
-                    continue
-                try:
-                    value = json.loads(raw_line)
-                except json.JSONDecodeError as exc:
-                    console.print(f"[red]Invalid JSON on line {line_number}:[/red] {exc.msg}")
-                    raise typer.Exit(1) from exc
-                if not isinstance(value, dict):
-                    console.print(
-                        f"[red]Invalid envelope on line {line_number}:[/red] expected an object"
-                    )
-                    raise typer.Exit(1)
-                events.append(value)
-    except OSError as exc:
-        console.print(f"[red]Could not read {file}:[/red] {exc}")
-        raise typer.Exit(1) from exc
+    def iter_events():
+        try:
+            with file.open("r", encoding="utf-8") as handle:
+                for line_number, raw_line in enumerate(handle, start=1):
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        value = json.loads(raw_line)
+                    except json.JSONDecodeError as exc:
+                        console.print(
+                            f"[red]Invalid JSON on line {line_number}:[/red] {exc.msg}"
+                        )
+                        raise typer.Exit(1) from exc
+                    if not isinstance(value, dict):
+                        console.print(
+                            f"[red]Invalid envelope on line {line_number}:[/red] expected an object"
+                        )
+                        raise typer.Exit(1)
+                    yield value
+        except OSError as exc:
+            console.print(f"[red]Could not read {file}:[/red] {exc}")
+            raise typer.Exit(1) from exc
 
-    report = validate_event_stream(events)
+    report = validate_event_stream(iter_events())
     console.print(f"Events: {report.total}")
     console.print(f"Valid: {report.valid_count}")
     for warning in report.warnings:
