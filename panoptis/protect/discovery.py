@@ -35,6 +35,7 @@ import re
 import shutil
 import sys
 import time
+import tomllib
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -105,6 +106,15 @@ def _appdata(home: Path) -> Path:
     return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
 
 
+def _vscode_globalstorage(home: Path) -> Path:
+    """Per-platform base for VS Code ``User/globalStorage`` (Cline / Roo Code live there)."""
+    if sys.platform == "win32":
+        return _appdata(home) / "Code" / "User" / "globalStorage"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "Code" / "User" / "globalStorage"
+    return home / ".config" / "Code" / "User" / "globalStorage"
+
+
 def config_locations(home: Path, projects: Iterable[Path] = ()) -> list[tuple[str, Path, str]]:
     """(runtime, path, format) for every known config file; the file need not exist."""
     locs: list[tuple[str, Path, str]] = []
@@ -137,6 +147,26 @@ def config_locations(home: Path, projects: Iterable[Path] = ()) -> list[tuple[st
         ("claude-code", home / ".claude" / "settings.json", "claude_settings"),
         ("cursor", home / ".cursor" / "mcp.json", "mcpServers"),
         ("windsurf", home / ".codeium" / "windsurf" / "mcp_config.json", "mcpServers"),
+        ("gemini-cli", home / ".gemini" / "settings.json", "mcpServers"),
+        ("antigravity", home / ".gemini" / "antigravity" / "mcp_config.json", "mcpServers"),
+        (
+            "cline",
+            _vscode_globalstorage(home)
+            / "saoudrizwan.claude-dev"
+            / "settings"
+            / "cline_mcp_settings.json",
+            "mcpServers",
+        ),
+        (
+            "roo-code",
+            _vscode_globalstorage(home)
+            / "rooveterinaryinc.roo-cline"
+            / "settings"
+            / "mcp_settings.json",
+            "mcpServers",
+        ),
+        ("codex", home / ".codex" / "config.toml", "codex_toml"),
+        ("codex", home / ".codex" / "config.local.toml", "codex_toml"),
     ]
     for root in projects:
         locs += [
@@ -145,6 +175,8 @@ def config_locations(home: Path, projects: Iterable[Path] = ()) -> list[tuple[st
             ("claude-code", root / ".claude" / "settings.local.json", "claude_settings"),
             ("cursor", root / ".cursor" / "mcp.json", "mcpServers"),
             ("vscode", root / ".vscode" / "mcp.json", "vscode"),
+            ("gemini-cli", root / ".gemini" / "settings.json", "mcpServers"),
+            ("codex", root / ".codex" / "config.toml", "codex_toml"),
         ]
     return locs
 
@@ -161,6 +193,38 @@ def _read_json(path: Path) -> tuple[Any, str | None]:
         return None, f"unreadable: {type(exc).__name__}"
     except ValueError as exc:
         return None, f"invalid JSON: {exc}"
+
+
+def _read_toml(path: Path) -> tuple[Any, str | None]:
+    try:
+        size = path.stat().st_size
+        if size > MAX_CONFIG_BYTES:
+            return None, f"larger than {MAX_CONFIG_BYTES} bytes; not read"
+        return tomllib.loads(path.read_text(encoding="utf-8")), None
+    except PermissionError:
+        return None, "permission denied"
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"unreadable: {type(exc).__name__}"
+    except tomllib.TOMLDecodeError as exc:
+        return None, f"invalid TOML: {exc}"
+
+
+def _is_toml(path: Path) -> bool:
+    return path.suffix.lower() == ".toml"
+
+
+def _read_config(path: Path) -> tuple[Any, str | None]:
+    """Read a config file, dispatching on suffix (JSON or TOML)."""
+    return _read_toml(path) if _is_toml(path) else _read_json(path)
+
+
+def _serialize_config(path: Path, doc: Any) -> str:
+    """Serialise a config to JSON or TOML text, dispatched on the file's suffix."""
+    if _is_toml(path):
+        import tomli_w
+
+        return tomli_w.dumps(doc)
+    return json.dumps(doc, indent=2) + "\n"
 
 
 def _is_gateway_command(command: str, args: list[str]) -> bool:
@@ -246,7 +310,7 @@ def scan_configs(home: Path | None = None, projects: Iterable[Path] = ()) -> lis
     for runtime, path, fmt in config_locations(home, projects):
         if not path.is_file():
             continue
-        doc, err = _read_json(path)
+        doc, err = _read_config(path)
         src = str(path)
         if err:
             out.append(
@@ -273,6 +337,8 @@ def scan_configs(home: Path | None = None, projects: Iterable[Path] = ()) -> lis
                     ((pdoc or {}).get("mcpServers") or {}).items() if isinstance(pdoc, dict) else []
                 ):
                     servers[f"{n} ({Path(str(proj)).name})"] = spec
+        elif fmt == "codex_toml" and isinstance(doc, dict):
+            servers = doc.get("mcp_servers") or {}
         if not isinstance(servers, dict):
             out.append(
                 Discovery(
@@ -282,7 +348,16 @@ def scan_configs(home: Path | None = None, projects: Iterable[Path] = ()) -> lis
             continue
         for name, spec in list(servers.items())[:500]:
             out.append(classify_server(runtime, name, spec, src))
-        if runtime in ("cursor", "vscode", "windsurf"):
+        if runtime in (
+            "cursor",
+            "vscode",
+            "windsurf",
+            "gemini-cli",
+            "antigravity",
+            "cline",
+            "roo-code",
+            "codex",
+        ):
             out.append(
                 Discovery(
                     "runtime",
@@ -350,7 +425,11 @@ _SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("cursor", re.compile(r"(^|[\\/])cursor(\.exe)?(\s|$)")),
+    ("gemini-cli", re.compile(r"(^|[\\/\s])(gemini|gomini)(\.exe|\.cmd)?(\s|$)")),
+    ("antigravity", re.compile(r"(^|[\\/\s])antigravity(\.exe)?(\s|$)")),
     ("codex", re.compile(r"(^|[\\/\s])codex(\.exe|\.cmd)?(\s|$)|@openai[\\/]codex")),
+    ("cline", re.compile(r"(^|[\\/])cline(\.exe)?(\s|$)")),
+    ("roo-code", re.compile(r"(^|[\\/\s])roo(\.exe|\.cmd)?(-code)?(\s|$)|roo-cline")),
     ("aider", re.compile(r"(^|[\\/\s])aider(\.exe)?(\s|$)")),
     ("goose", re.compile(r"(^|[\\/\s])goose(\.exe)?\s+(session|run)")),
     (
@@ -360,7 +439,17 @@ _SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
-_UNSUPPORTED_RUNTIMES = {"cursor", "codex", "aider", "goose", "claude-desktop"}
+_UNSUPPORTED_RUNTIMES = {
+    "cursor",
+    "codex",
+    "aider",
+    "goose",
+    "claude-desktop",
+    "gemini-cli",
+    "antigravity",
+    "cline",
+    "roo-code",
+}
 
 
 def classify_process(name: str, cmdline: list[str]) -> str | None:
@@ -552,23 +641,25 @@ def wrap_server(
     *,
     apply: bool = False,
     python: str | None = None,
-    key: str = "mcpServers",
+    key: str | None = None,
 ) -> dict[str, Any]:
     """Rewrite the ``name`` entry of an MCP config file to run behind the gateway.
 
-    Returns the old and new entries. Writes only with ``apply=True``, after saving
-    ``<file>.agentwatch.bak``; never touches other entries or running processes.
+    Reads/writes JSON (``mcpServers``) or TOML (``mcp_servers``) based on the file
+    suffix. Returns the old and new entries. Writes only with ``apply=True``, after
+    saving ``<file>.agentwatch.bak``; never touches other entries or running processes.
     """
-    doc, err = _read_json(path)
+    doc, err = _read_config(path)
     if err or not isinstance(doc, dict):
         raise ValueError(f"cannot read {path}: {err or 'not an object'}")
-    servers = doc.get(key)
+    servers_key = key or ("mcp_servers" if _is_toml(path) else "mcpServers")
+    servers = doc.get(servers_key)
     if not isinstance(servers, dict) or name not in servers:
-        raise KeyError(f"{path} has no {key}.{name}")
+        raise KeyError(f"{path} has no {servers_key}.{name}")
     spec = servers[name]
     if not isinstance(spec, dict) or not spec.get("command"):
         raise ValueError(
-            f"{key}.{name} is not a stdio server (no command); put an HTTP server behind the gateway with 'mcp-gateway http'"
+            f"{servers_key}.{name} is not a stdio server (no command); put an HTTP server behind the gateway with 'mcp-gateway http'"
         )
     if _is_gateway_command(str(spec["command"]), [str(a) for a in spec.get("args") or []]):
         return {"changed": False, "reason": "already behind the gateway", "entry": spec}
@@ -597,7 +688,7 @@ def wrap_server(
         shutil.copy2(path, backup)
         servers[name] = new
         tmp = path.with_name(path.name + ".agentwatch.tmp")
-        tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(_serialize_config(path, doc), encoding="utf-8")
         os.replace(tmp, path)
         result.update(applied=True, backup=str(backup))
     return result
