@@ -123,7 +123,6 @@ def main(args: list[str] | None = None) -> Any:
         if any(a in ("-h", "--help") for a in argv[1:]):
             print("Usage: panopti demo [--fast] [--no-color] [--theme <name>] [--kill-file <path>]")
             return 0
-        from panopti.demo import run_interactive_demo
 
         fast = "--fast" in argv
         no_color = "--no-color" in argv
@@ -200,7 +199,6 @@ def main(args: list[str] | None = None) -> Any:
                 "Usage: panopti top / live [--profile <name>] [--cooldown <s>] [--max-failures <n>]"
             )
             return 0
-        from panopti.presets.profiles import get_profile
         from panoptis.circuit_breaker import CircuitBreaker, CircuitThresholds
 
         profile_name = "devops"
