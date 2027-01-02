@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import socket
 import unittest
+from unittest.mock import patch
 
 from panopti.egress import EgressGuard, SSRFBlockedError
 from panoptis.security import EgressGuard as AWEgressGuard
@@ -12,6 +14,9 @@ from panoptis.security import SSRFBlockedError as AWSSRFBlockedError
 class TestEgressGuard(unittest.TestCase):
     def setUp(self) -> None:
         self.guard = EgressGuard()
+        dns = patch("socket.gethostbyname", return_value="93.184.216.34")
+        self.dns = dns.start()
+        self.addCleanup(dns.stop)
 
     def test_empty_and_invalid_urls(self) -> None:
         self.assertFalse(self.guard.check_url(""))
@@ -110,6 +115,10 @@ class TestEgressGuard(unittest.TestCase):
 
         with self.assertRaises(SSRFBlockedError):
             http_get("http://127.0.0.1:8000/secrets")
+
+    def test_unresolvable_host_blocked(self) -> None:
+        self.dns.side_effect = socket.gaierror("lookup failed")
+        self.assertFalse(self.guard.check_url("http://unresolvable.example/"))
 
     def test_panoptis_security_import_alias(self) -> None:
         self.assertIs(AWEgressGuard, EgressGuard)
