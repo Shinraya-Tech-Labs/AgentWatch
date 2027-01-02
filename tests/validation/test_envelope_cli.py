@@ -15,7 +15,9 @@ def test_validate_command_accepts_valid_jsonl(tmp_path: Path) -> None:
         "tenant_id": "t",
         "interp_id": "i",
         "normalizer": "n@1",
+        "derived_from": [],
         "kind": "TOOL_INVOCATION",
+        "status": "OK",
         "operation": "tool.call",
         "time": {"start": "2026-01-01T00:00:00+00:00", "ordering_key": "worker"},
     }
