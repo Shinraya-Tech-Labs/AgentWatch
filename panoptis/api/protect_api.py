@@ -444,6 +444,10 @@ def build_router(
             "last_decision_at": rows[0].get("observed_at") if rows else None,
             "killed": ctl["killed"],
             "kill_reason": ctl["kill_reason"],
+            "kill_actor": ctl.get("kill_actor"),
+            "killed_at": ctl.get("killed_at"),
+            "local_killed": ctl.get("local_killed"),
+            "sentinel_active": ctl.get("sentinel_active"),
             "suspended_agents": len(ctl["suspended_agents"]),
             "suspended_sessions": len(ctl["suspended_sessions"]),
             "policy": {
@@ -457,14 +461,23 @@ def build_router(
 
 
 def _control_status(tenant_id: str) -> dict[str, Any]:
-    from panoptis.api.protect_control import get_control
+    from panoptis.api.protect_control import _sanitize_local_kill_reason, get_control
 
     try:
-        return get_control().status(tenant_id=tenant_id)
+        st = get_control().status(tenant_id=tenant_id)
+        kill_file = st.pop("local_kill_file", None)
+        st["local_kill_reason"] = _sanitize_local_kill_reason(
+            st.get("local_kill_reason"), kill_file if isinstance(kill_file, str) else None
+        )
+        return st
     except Exception:  # noqa: BLE001 - status must render even if the control store is down
         return {
             "killed": None,
             "kill_reason": None,
+            "kill_actor": None,
+            "killed_at": None,
+            "local_killed": None,
+            "sentinel_active": None,
             "suspended_agents": {},
             "suspended_sessions": {},
         }

@@ -15,15 +15,20 @@ import type {
   Agents,
   Approval,
   CallDetail,
+  ControlHistoryRecord,
+  ControlHistoryResponse,
   ControlState,
   DecisionPage,
   Discovery,
   EvidenceReport,
+  FleetTelemetryStatus,
   Mcp,
   Permissions,
   PolicyView,
   ProtectStatus,
   RbacCheck,
+  SentinelChannel,
+  SentinelStatus,
   StageEvents,
 } from './types';
 
@@ -148,8 +153,17 @@ const live = (enabled: boolean) => ({
 const arr = <T>(v: any): T[] => (Array.isArray(v) ? v : []);
 const obj = <T>(v: any): T => (v && typeof v === 'object' && !Array.isArray(v) ? v : ({} as T));
 
+const asBoolOrNull = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+const asStrOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
 const normStatus = (d: any): ProtectStatus => ({
   ...obj<ProtectStatus>(d),
+  killed: asBoolOrNull(d?.killed),
+  kill_reason: asStrOrNull(d?.kill_reason),
+  kill_actor: asStrOrNull(d?.kill_actor),
+  killed_at: asStrOrNull(d?.killed_at),
+  local_killed: asBoolOrNull(d?.local_killed),
+  sentinel_active: asBoolOrNull(d?.sentinel_active),
   verdicts: obj(d?.verdicts),
   policy: { configured: !!d?.policy?.configured, digest: d?.policy?.digest ?? null },
   evidence: { head: d?.evidence?.head ?? null, segments: Number(d?.evidence?.segments ?? 0) },
@@ -170,11 +184,80 @@ const normEvidence = (d: any): EvidenceReport => ({
   errors: arr(d?.errors),
   warnings: arr(d?.warnings),
 });
-const normControl = (d: any): ControlState => ({
-  ...obj<ControlState>(d),
-  suspended_agents: obj(d?.suspended_agents),
-  suspended_sessions: obj(d?.suspended_sessions),
-});
+const SENTINEL_CHANNELS = new Set<SentinelChannel>([
+  'clear',
+  'kill_file',
+  'memory_latch',
+  'fail_closed',
+]);
+const asBool = (v: unknown): boolean => v === true;
+
+const normSentinel = (raw: unknown): SentinelStatus | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const s = raw as Record<string, unknown>;
+  const file_present = asBool(s.file_present);
+  const latched = asBool(s.latched);
+  const check_failed = asBool(s.check_failed);
+  const rawChannel = typeof s.channel === 'string' ? s.channel : '';
+  const channel: SentinelChannel = SENTINEL_CHANNELS.has(rawChannel as SentinelChannel)
+    ? (rawChannel as SentinelChannel)
+    : check_failed
+      ? 'fail_closed'
+      : file_present
+        ? 'kill_file'
+        : latched
+          ? 'memory_latch'
+          : 'clear';
+  const active = asBool(s.active) || check_failed || file_present || latched || channel !== 'clear';
+  return {
+    active,
+    file_present,
+    latched,
+    check_failed,
+    channel,
+  };
+};
+
+const normFleetTelemetry = (raw: unknown): FleetTelemetryStatus | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const f = raw as Record<string, unknown>;
+  return {
+    heartbeat_supported: asBool(f.heartbeat_supported),
+    worker_acknowledgements_supported: asBool(f.worker_acknowledgements_supported),
+    note: typeof f.note === 'string' && f.note.trim() ? f.note.trim() : null,
+  };
+};
+
+const normControl = (d: any): ControlState => {
+  const base = obj<ControlState>(d);
+  const sentinel = normSentinel(d?.sentinel);
+  const fleet_telemetry = normFleetTelemetry(d?.fleet_telemetry);
+  const sentinel_active =
+    typeof d?.sentinel_active === 'boolean'
+      ? d.sentinel_active
+      : sentinel
+        ? sentinel.active
+        : undefined;
+  return {
+    ...base,
+    local_kill_reason: typeof d?.local_kill_reason === 'string' ? d.local_kill_reason : null,
+    sentinel_active,
+    sentinel,
+    fleet_telemetry,
+    suspended_agents: obj(d?.suspended_agents),
+    suspended_sessions: obj(d?.suspended_sessions),
+  };
+};
+const normControlHistory = (d: any): ControlHistoryResponse => {
+  const records = arr<ControlHistoryRecord>(d?.records).map((r) => ({
+    ...obj<ControlHistoryRecord>(r),
+    action: String(r?.action ?? ''),
+  }));
+  return {
+    records,
+    count: Number(d?.count ?? records.length),
+  };
+};
 
 export const useStatus = () => {
   const signed = useSignedIn();
@@ -382,6 +465,18 @@ export const useControl = () => {
     queryKey: ['protect', 'control'],
     queryFn: async () => normControl(await protect('/control')),
     ...live(signed),
+  });
+};
+
+export const useControlHistory = (limit?: number, enabled = true) => {
+  const signed = useSignedIn();
+  const active = signed && enabled;
+  return useQuery({
+    queryKey: ['protect', 'control', 'history', limit],
+    queryFn: async () => normControlHistory(await protect(`/control/history${qs({ limit })}`)),
+    ...live(active),
+    refetchInterval: (query) =>
+      active && (query.state.error as ApiError | null)?.status !== 403 ? POLL_MS : false,
   });
 };
 

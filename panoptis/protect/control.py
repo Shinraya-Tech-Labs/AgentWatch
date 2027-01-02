@@ -125,22 +125,55 @@ class ControlState:
                 self._refreshed = time.monotonic()
         return self._snap
 
+    def _observe_local_kill(self) -> tuple[dict[str, Any], str | None]:
+        """Probe the local kill file and in-memory latch once for a consistent snapshot."""
+        f = self.kill_switch.kill_file
+        latched_reason = self._latched
+        latched = latched_reason is not None
+        file_present = False
+        check_failed = False
+        reason: str | None = None
+        try:
+            if f.exists():
+                file_present = True
+                try:
+                    raw = f.read_text(encoding="utf-8").strip()
+                except OSError:
+                    raw = ""
+                reason = raw or f"kill file present: {f}"
+        except OSError:
+            check_failed = True
+            reason = f"kill file not checkable: {f}"  # fail closed
+
+        if check_failed:
+            channel = "fail_closed"
+        elif file_present:
+            channel = "kill_file"
+        elif latched:
+            channel = "memory_latch"
+            reason = latched_reason
+        else:
+            channel = "clear"
+
+        sentinel = {
+            "active": check_failed or file_present or latched,
+            "file_present": file_present,
+            "latched": latched,
+            "check_failed": check_failed,
+            "channel": channel,
+        }
+        return sentinel, reason
+
+    def sentinel_status(self) -> dict[str, Any]:
+        """Local host sentinel state (kill file and in-memory latch), without exposing paths."""
+        sentinel, _ = self._observe_local_kill()
+        return sentinel
+
     def local_kill(self) -> tuple[bool, str | None]:
         """The host-wide switch: the kill file (shared by every process), or a trip of this
         process that could not be written to it."""
-        f = self.kill_switch.kill_file
-        try:
-            if f.exists():
-                try:
-                    reason = f.read_text(encoding="utf-8").strip()
-                except OSError:
-                    reason = ""
-                return True, reason or f"kill file present: {f}"
-        except OSError:
-            return True, f"kill file not checkable: {f}"  # fail closed
-        if self._latched is not None:
-            return True, self._latched
-        return False, None
+        sentinel, reason = self._observe_local_kill()
+        return bool(sentinel["active"]), reason
 
     def emergency(self, tenant_id: str, agent_id: str, session_id: str) -> tuple[str, str] | None:
         """``(code, reason)`` when this agent/session must not act now, else None."""
@@ -252,7 +285,8 @@ class ControlState:
     def status(self, tenant_id: str | None = None) -> dict[str, Any]:
         """The current state; with ``tenant_id``, only that tenant's suspensions."""
         snap = self.snapshot(force=True)
-        local, local_reason = self.local_kill()
+        sentinel, local_reason = self._observe_local_kill()
+        local = bool(sentinel["active"])
         doc = snap.to_dict()
         if tenant_id is not None:
             prefix = f"{tenant_id}/"
@@ -265,4 +299,6 @@ class ControlState:
             "local_kill_file": str(self.kill_switch.kill_file),
             "local_killed": local,
             "local_kill_reason": local_reason,
+            "sentinel_active": local,
+            "sentinel": sentinel,
         }
